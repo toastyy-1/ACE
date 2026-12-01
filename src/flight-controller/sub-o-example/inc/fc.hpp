@@ -93,14 +93,14 @@ class FlightController {
     static constexpr double MAX_Q_ALPHA = 1000.0;
 
     // rocket geometry handed over by the sim once at startup
-    fc_vehicle veh;
+    fc_vehicle v;
 
     ControlStates cs;
     double countdown_start = 0;
 
     // helpers
-    const fc_stage& stage(int i) const { return veh.stages[i]; }
-    int num_stages() const { return veh.num_stages; }
+    const fc_stage& stage(int i) const { return v.stages[i]; }
+    int num_stages() const { return v.num_stages; }
     Vec3 target_eci_at_time_of_arrival(double t_arrival) const { return ecef_to_eci(cs.is.r_target_ecef, t_arrival); }
     void init(double current_time);
     FCInitState create_target_trajectory(double lat_target, double long_target);

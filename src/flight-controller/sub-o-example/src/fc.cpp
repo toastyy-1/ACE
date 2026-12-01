@@ -32,7 +32,7 @@ void fc_free(fc_state* state) {
 // startup                                                                                   //
 ///////////////////////////////////////////////////////////////////////////////////////////////
 
-FlightController::FlightController(const fc_vehicle& vehicle) : veh(vehicle) {
+FlightController::FlightController(const fc_vehicle& vehicle) : v(vehicle) {
     cs.stage = STANDBY;
 }
 
@@ -40,14 +40,14 @@ FCInitState FlightController::create_target_trajectory(double lat_target, double
     FCInitState out;
 
     // target's terrain height
-    double target_radius = veh.r_target_ecef.mag();
+    double target_radius = v.r_target_ecef.mag();
 
     // convert to radians
     lat_target = lat_target * M_PI / 180.0;
     long_target = long_target * M_PI / 180.0;
 
     // derive lat and longitude from starting position of rocket on planet
-    Vec3 p = veh.r_origin_eci;
+    Vec3 p = v.r_origin_eci;
     double radius = p.mag();
     double lat_origin  = asin(p.z / radius);
     double long_origin = atan2(p.y, p.x);
@@ -106,8 +106,8 @@ void FlightController::init(double current_time) {
     cs.stage = ARMED;
     cs.time = current_time;
 
-    double tgt_lat = asin(veh.r_target_ecef.z / veh.r_target_ecef.mag()) * consts::RAD_TO_DEG;
-    double tgt_long = atan2(veh.r_target_ecef.y, veh.r_target_ecef.x) * consts::RAD_TO_DEG;
+    double tgt_lat = asin(v.r_target_ecef.z / v.r_target_ecef.mag()) * consts::RAD_TO_DEG;
+    double tgt_long = atan2(v.r_target_ecef.y, v.r_target_ecef.x) * consts::RAD_TO_DEG;
     cs.is = create_target_trajectory(tgt_lat, tgt_long);
 
     cs.r = cs.is.r_origin; // set initial r to starting r
@@ -307,7 +307,7 @@ double FlightController::dry_CoM(int i) const {
 
 // delta v a stage can give the rocket at a given point in time
 double FlightController::stack_delta_v(int i) const {
-    double m0 = veh.nosecone_mass;
+    double m0 = v.nosecone_mass;
     for (int j = i; j < num_stages(); j++) m0 += stage(j).m_dry + cs.fuel[j];
     double mf = m0 - cs.fuel[i];
     return mf > 0.0 ? fc_stage_exhaust_velocity(&stage(i)) * log(m0 / mf) : 0.0;
@@ -316,7 +316,7 @@ double FlightController::stack_delta_v(int i) const {
 // integrates things to give a decent estimate of what the current moment of inertia of the rocket is
 void FlightController::calculate_I() {
     Vec3 I = {0};
-    double R2 = veh.radius * veh.radius;
+    double R2 = v.radius * v.radius;
 
     const int first_stage = cs.active_stage;
     const int stage_count = num_stages();
@@ -332,8 +332,8 @@ void FlightController::calculate_I() {
     }
 
     // nosecone
-    double m_nose = veh.nosecone_mass;
-    double z_nose = base + veh.nosecone_length - veh.nosecone_com_distance;
+    double m_nose = v.nosecone_mass;
+    double z_nose = base + v.nosecone_length - v.nosecone_com_distance;
     M_total += m_nose;
     m_CoM += m_nose * z_nose;
 
@@ -361,7 +361,7 @@ void FlightController::calculate_I() {
     }
 
     // nosecone as a thin conical shell
-    double h = veh.nosecone_length, d_nose = z_nose - z_cm;
+    double h = v.nosecone_length, d_nose = z_nose - z_cm;
     I.z += 0.5 * m_nose * R2;
     I.x += m_nose * (R2 / 4 + h * h / 18.0) + m_nose * d_nose * d_nose;
     I.y += m_nose * (R2 / 4 + h * h / 18.0) + m_nose * d_nose * d_nose;
