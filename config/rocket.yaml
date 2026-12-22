@@ -46,6 +46,16 @@ rockets:
         engine_distance: 7.49 # distance from the top of the stage
         gimbal_range_deg: 5.0 # degrees
         thrust_curve: ../src/flight-controller/sub-o-example/stage1_thrust_curve.csv # thrust curve file path
+        # fins: # optional
+        #   count: 4 
+        #   root_chord: 2.0 # m
+        #   tip_chord: 1.0 # m, 0 for a delta
+        #   span: 1.2 # body surface to tip (m)
+        #   sweep: 1.0 # tip leading edge aft of the root's (m)
+        #   thickness: 0.03 # m
+        #   distance: 5.49 # root leading edge from the tip of the stage (m)
+        #   cant_deg: 0.0 # positive rolls about the nose axis
+        #   mass: 0.0 # whole set, on top of dry_mass (kg)
 
       - id: 2
         geometry:

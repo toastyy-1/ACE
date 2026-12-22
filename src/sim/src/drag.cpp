@@ -276,6 +276,117 @@ static Vec3 damping_moment(const Vec3& w_rel, double rho, double diameter, doubl
     return {-M * w_rel.x / w_perp, -M * w_rel.y / w_perp, 0};
 }
 
+///////////////////////////////////////////////////////////////////////////////////////////////
+// fins                                                                                      //
+///////////////////////////////////////////////////////////////////////////////////////////////
+/**
+ * @brief normal force slope of one fin, Diederich subsonic and linear theory supersonic
+ * @param f fin set
+ * @param M Mach number
+ * @return normal force coefficient per radian
+ */
+static double C_N_alpha_fin(const FinSet& f, double M) {
+    const double M_sub = 0.8, M_sup = 1.4;
+    double AR = 2.0 * f.span * f.span / f.area();
+
+    auto subsonic = [&](double mach) {
+        double tan_mid = (f.sweep + 0.5 * (f.tip_chord - f.root_chord)) / f.span;
+        double k2 = (1.0 - mach * mach) * AR * AR * (1.0 + tan_mid * tan_mid);
+        return 2.0 * M_PI * AR / (2.0 + sqrt(4.0 + k2));
+    };
+    auto supersonic = [&](double mach) {
+        double beta = sqrt(mach * mach - 1.0);
+        double x = std::max(1.0, beta * AR);
+        return (4.0 * AR / x) * (1.0 - 0.5 / x);
+    };
+
+    if (M <= M_sub) return subsonic(M);
+    if (M >= M_sup) return supersonic(M);
+    double t = (M - M_sub) / (M_sup - M_sub);
+    return (1.0 - t) * subsonic(M_sub) + t * supersonic(M_sup);
+}
+
+/**
+ * @brief fin center of pressure, moves from quarter chord to mid chord as the flow goes supersonic
+ * @param M Mach number
+ * @return center of pressure as a fraction of the mean chord
+ */
+static double fin_cp_fraction(double M) {
+    return 0.25 + 0.25 * std::clamp((M - 0.8) / (2.0 - 0.8), 0.0, 1.0);
+}
+
+/**
+ * @brief extra fin lift from the flow around the body
+ * @param f fin set
+ * @param R body radius (m)
+ * @return factor on the fin's own lift
+ */
+static double fin_body_interference(const FinSet& f, double R) {
+    return 1.0 + R / (f.span + R);
+}
+
+/**
+ * @brief skin friction and edge drag of a fin set with rounded edges
+ * @param f fin set
+ * @param M Mach number
+ * @param Re_per_m Reynolds number per meter of length (1/m)
+ * @param A_ref reference area, the body's cross section (m^2)
+ * @return axial drag coefficient, referenced to A_ref
+ */
+static double C_d_fins(const FinSet& f, double M, double Re_per_m, double A_ref) {
+    double Re = Re_per_m * f.mac();
+    double C_f_c = M > 1.0 ? C_f_c_supersonic(M, Re) : C_f_c_subsonic(M, Re);
+    double friction = 2.0 * f.area() * C_f_c * (1.0 + 2.0 * f.thickness / f.mac());
+
+    double C_le;
+    if (M < 0.9)      C_le = pow(1.0 - M * M, -0.417) - 1.0;
+    else if (M < 1.0) C_le = 1.0 - 1.785 * (M - 0.9);
+    else              C_le = 1.214 - 0.502 / (M * M) + 0.1095 / (M * M * M * M);
+    double cos2_le = f.span * f.span / (f.span * f.span + f.sweep * f.sweep);
+    double edges = f.span * f.thickness * (C_le * cos2_le + 0.5 * C_d_base_drag(M, false));
+
+    return f.count * (friction + edges) / A_ref;
+}
+
+/**
+ * @brief sums each fin's force
+ * @param f fin set
+ * @param R body radius (m)
+ * @param z_cp_fins fin center of pressure along body +z from the CoM (m)
+ * @param v_air velocity relative to the air in body frame (m/s)
+ * @param w_rel angular velocity relative to the air in body frame (rad/s)
+ * @param rho air density (kg/m^3)
+ * @param M Mach number
+ * @param torque moment about the CoM in body frame is added to this (N-m)
+ * @return force in body frame (N)
+ */
+static Vec3 fin_forces(const FinSet& f, double R, double z_cp_fins, const Vec3& v_air, const Vec3& w_rel, double rho, double M, Vec3& torque) {
+    const double C_D_crossflow = 1.1;
+    double C_N_alpha = C_N_alpha_fin(f, M) * fin_body_interference(f, R);
+    double S = f.area(), y = R + f.y_mac();
+    double cos_cant = cos(f.cant), sin_cant = sin(f.cant);
+
+    Vec3 force = {0, 0, 0};
+    for (int i = 0; i < f.count; i++) {
+        double phi = consts::TAU * i / f.count, c = cos(phi), s = sin(phi);
+        Vec3 pos = {c * y, s * y, z_cp_fins};
+        Vec3 normal = {-s * cos_cant, c * cos_cant, -sin_cant};
+
+        Vec3 v_fin = v_air + w_rel.cross(pos);
+        double V = v_fin.mag();
+        if (V < 1e-6) continue;
+
+        double sin_a = v_fin.dot(normal) / V;
+        double cos_a = std::sqrt(std::max(0.0, 1.0 - sin_a * sin_a));
+        double C_N = C_N_alpha * sin_a * cos_a + C_D_crossflow * sin_a * std::abs(sin_a);
+
+        Vec3 F = normal * (-dynamic_pressure(rho, V) * S * C_N);
+        force += F;
+        torque += pos.cross(F);
+    }
+    return force;
+}
+
 /**
  * acceleration and torque due to drag
  * @param r position in ECI (m)
@@ -351,6 +462,9 @@ KinematicModifier Rocket::calc_drag_kinematics(const Vec3& r, const Vec3& v, con
     double C_A = C_d_friction(Mach, Re, body.A_wet, A_ref, total_len, diameter)
                + C_d_wave_drag(body.front_half_angle, Mach) * (A_front / A_ref)
                + C_d_base_drag(Mach, engine_burning) * (A_base / A_ref);
+    for (int i = active_idx; i < num_stages(); i++) {
+        if (props.stages[i].fins.count > 0) C_A += C_d_fins(props.stages[i].fins, Mach, air_density * speed / mu, A_ref);
+    }
     double a_A = axial_drag_force(dyn_pressure, A_ref, C_A) / mass;
 
     // calculate the normal and axial acceleration vectors in ECI
@@ -380,7 +494,41 @@ KinematicModifier Rocket::calc_drag_kinematics(const Vec3& r, const Vec3& v, con
 
     // affect pitch/yaw rate relative to the rotating atmosphere
     Vec3 w_earth_body = rotate_by_quat(q.conjugate(), Vec3{0, 0, planet::EARTH.rotation_rate});
-    aero_torque += damping_moment(w - w_earth_body, air_density, diameter, z_cm, total_len - z_cm);
+    Vec3 w_rel = w - w_earth_body;
+    aero_torque += damping_moment(w_rel, air_density, diameter, z_cm, total_len - z_cm);
+
+    // fins
+    Vec3 fin_force = {0, 0, 0};
+    Vec3 v_air_body = rotate_by_quat(q.conjugate(), rel_airspeed);
+    double sin_AoA = sin(AoA), cos_AoA = std::abs(cos(AoA));
+    double slope = 2.0 * body.A_lift / A_ref, slope_z = slope * z_cp;
+    double C_N_z = C_N * z_cp;
+    double aft = 0;
+    bool has_fins = false;
+    for (int i = active_idx; i < num_stages(); i++) {
+        const Stage& st = props.stages[i];
+        const FinSet& f = st.fins;
+        if (f.count > 0) {
+            has_fins = true;
+            double z = aft + st.tip_to_end_length - f.chord_point(fin_cp_fraction(Mach));
+            fin_force += fin_forces(f, st.geometry.radius, z - z_cm, v_air_body, w_rel, air_density, Mach, aero_torque);
+
+            double A_fins = f.count * f.area() / A_ref;
+            double slope_f = 0.5 * A_fins * C_N_alpha_fin(f, Mach) * fin_body_interference(f, st.geometry.radius);
+            double C_N_f = slope_f * sin_AoA * cos_AoA + (4.0 / (3.0 * M_PI)) * 1.1 * A_fins * sin_AoA * sin_AoA;
+            slope += slope_f;
+            slope_z += slope_f * z;
+            C_N += C_N_f;
+            C_N_z += C_N_f * z;
+        }
+        aft += st.tip_to_end_length;
+    }
+    if (has_fins) {
+        if (std::abs(C_N) > 1e-12)        z_cp = C_N_z / C_N;
+        else if (std::abs(slope) > 1e-12) z_cp = slope_z / slope;
+        drag_a += rotate_by_quat(q, fin_force) / mass;
+        drag_accel = drag_a;
+    }
 
     return {drag_a, aero_torque};
 }

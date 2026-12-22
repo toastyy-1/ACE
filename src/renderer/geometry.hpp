@@ -1,6 +1,7 @@
 #pragma once
 
 #include "mesh.hpp"
+#include "scene.hpp"
 
 // Lightweight parametric mesh builders. All coordinates are local to the part;
 // the renderer places them with a model matrix (see rmath.hpp).
@@ -15,9 +16,12 @@ void appendFrustum(Mesh& m, float z0, float z1, float r0, float r1,
                    int sides, RColor col, bool cap0 = true, bool cap1 = true);
 
 // A single triangle with a flat normal. If doubleSided, the back face is also
-// emitted so it reads from any angle (used for the tail fins).
+// emitted so it reads from any angle.
 void appendTriangle(Mesh& m, const RVec3& a, const RVec3& b, const RVec3& c,
                     RColor col, bool doubleSided = false);
+
+// A stage's fins. `top` is the z of the stage's leading edge.
+void appendFins(Mesh& m, const FinShape& f, float top, float radius, RColor col);
 
 // Surface of revolution around +Z. `profile` is an ordered list of points with
 // x = axial z (increasing) and y = radius; revolved into `sides` segments with

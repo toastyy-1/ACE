@@ -96,25 +96,63 @@ struct Geometry {
     }
 };
 
-// geometry of stage
-struct StageShape {
-    Geometry geometry;
-    double length;
+// trapezoidal fins evenly spaced around a stage
+struct FinSet {
+    int count = 0;
+    double root_chord = 0; // m
+    double tip_chord = 0;  // m
+    double span = 0;       // m
+    double sweep = 0;      // m
+    double thickness = 0;  // m
+    double distance = 0;   // m
+    double cant = 0;       //rad
+    double mass = 0;       // set, kg
+
+    double area() const { return 0.5 * (root_chord + tip_chord) * span; }
+
+    // mean aerodynamic chord
+    double mac() const {
+        double c = root_chord + tip_chord;
+        return (2.0 / 3.0) * (c - root_chord * tip_chord / c);
+    }
+
+    double y_mac() const { return (span / 3.0) * (root_chord + 2.0 * tip_chord) / (root_chord + tip_chord); }
+
+    double chord_point(double fraction) const { return distance + sweep * y_mac() / span + fraction * mac(); }
+
+    double span_variance() const {
+        double c = root_chord + tip_chord;
+        return span * span * (root_chord * root_chord + 4.0 * root_chord * tip_chord + tip_chord * tip_chord) / (18.0 * c * c);
+    }
+
+    double axial_inertia(double R) const {
+        double y = R + y_mac();
+        return y * y + span_variance();
+    }
+
+    double transverse_inertia(double R) const { return 0.5 * axial_inertia(R) + mac() * mac() / 12.0; }
 };
 
-// rocket state at any given moment
+// geometry of stage
+struct StageProperties {
+    Geometry geometry;
+    double length;
+    FinSet fins;
+};
+
+// rocket state
 struct RocketState {
     bool detonation_active = false;
 
     double t = 0;
     double mass = 0, fuel = 0;
-    double length = 0, cm_dist = 0, engine_dist = 0, radius = 0;   // dims from nose
+    double length = 0, cm_dist = 0, engine_dist = 0, radius = 0;
     double nose_length = 0;
     bool has_engine = true;
 
     Vec3 r{}, v{}, a{}, w{};
-    Vec3 a_grav{}, a_thrust{}, a_drag{}; // parts of a from each force
-    std::vector<StageShape> stack;       // stages left, active first
+    Vec3 a_grav{}, a_thrust{}, a_drag{};
+    std::vector<StageProperties> stack;
     Quat q_rocket{1, 0, 0, 0};
     Quat q_engine{1, 0, 0, 0};
     RocketStartState init{};
@@ -127,14 +165,15 @@ struct Stage {
     double m_fuel;                  // fuel mass
     double m_fuel_full;             // fuel mass at ignition
     double tip_to_end_length;       // m
-    double CoM_dist;                // dist of center of mass from front edge of the stage (full tank)
+    double CoM_dist;                // dist of center of mass from front edge of the stage
     double fuel_CoM_dist;           // dist of the full propellant column CoM from the tip
     double fuel_length;             // length of the full propellant column
     double engine_distance;         // distance of engine from leading edge
     double engine_gimball_range;    // deg
-    Vec3 rcs_max_capable_moment;    // n-m torque that RCS system for that stage can apply about axes along CoM (set 0 if no rcs)
+    Vec3 rcs_max_capable_moment;    // n-m torque that RCS system for that stage can apply about axes along CoM
     std::string thrust_curve_file;  // path to the stage's thrust curve csv
     ThrustCurve thrust_curve;       // thrust curve, thrust vs time
+    FinSet fins;
 
     // effective exhaust velocity
     double exhaust_velocity() const { return m_fuel_full > 0 ? thrust_curve.impulse(0.0, thrust_curve.end_time()) / m_fuel_full : 0.0; }
@@ -152,6 +191,13 @@ struct Stage {
         } else {
             return CoM_dist;
         }
+    }
+
+    // CoM from the tip with full tanks and the fins on
+    double full_CoM() const {
+        if (fins.mass <= 0) return CoM_dist;
+        double m = m_dry + m_fuel_full;
+        return (m * CoM_dist + fins.mass * fins.chord_point(0.5)) / (m + fins.mass);
     }
 };
 

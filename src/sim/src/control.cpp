@@ -26,12 +26,12 @@ void Rocket::update_flight_controller(double current_time) {
         for (const Stage& s : props.stages) {
             fc_stage fs{};
             fs.id                      = static_cast<int>(s.id);
-            fs.m_dry                   = s.m_dry;
+            fs.m_dry                   = s.m_dry + s.fins.mass;
             fs.m_fuel                  = s.m_fuel_full;
             fs.isp                     = s.exhaust_velocity() / consts::g0;
             fs.isp_sea_level           = 0.0;
             fs.tip_to_end_length       = s.tip_to_end_length;
-            fs.CoM_dist                = s.CoM_dist;
+            fs.CoM_dist                = s.full_CoM();
             fs.fuel_CoM_dist           = s.fuel_CoM_dist;
             fs.fuel_length             = s.fuel_length;
             fs.max_thrust              = s.thrust_curve.peak_thrust();

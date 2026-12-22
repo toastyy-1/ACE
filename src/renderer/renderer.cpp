@@ -378,11 +378,13 @@ void Renderer::DrawOneRocket(const RocketState& st, float thrustLevel, double de
 
     RocketFrame f;
     f.dims = { st.length, st.cm_dist, st.radius, st.engine_dist, st.nose_length, {} };
-    for (const StageShape& s : st.stack) {
+    for (const StageProperties& s : st.stack) {
         HullSection::Kind k = s.geometry.shape == Shape::Cone   ? HullSection::Cone
                             : s.geometry.shape == Shape::Sphere ? HullSection::Sphere
                                                                 : HullSection::Cylinder;
-        f.dims.sections.push_back({ k, s.geometry.radius, s.length });
+        f.dims.sections.push_back({ k, s.geometry.radius, s.length,
+                                    { s.fins.count, s.fins.root_chord, s.fins.tip_chord, s.fins.span, s.fins.sweep,
+                                      s.fins.thickness, s.fins.distance, s.fins.cant } });
     }
     f.hull = rmath::mul(pv, rmath::mul(V, Rqr));
     // Bell pivots (gimbal) about the engine attach point in the body frame.

@@ -99,6 +99,7 @@ RocketModel::HullBell RocketModel::buildHullBell(RenderBackend& b, const RocketD
                 geom::appendFrustum(hull, bot + len * k / rings, bot + len * (k + 1) / rings, r, r,
                                     kSides, kBody, k == 0, k == rings - 1);
         }
+        geom::appendFins(hull, stack[i].fins, top, r, kBody);
         top = bot;
     }
 

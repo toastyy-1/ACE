@@ -76,7 +76,7 @@ RocketState Rocket::get_state() const {
     s.a_grav      = grav_accel;
     s.a_thrust    = thrust_accel;
     s.a_drag      = drag_accel;
-    for (int i = active_idx; i < num_stages(); i++) s.stack.push_back({props.stages[i].geometry, props.stages[i].tip_to_end_length});
+    for (int i = active_idx; i < num_stages(); i++) s.stack.push_back({props.stages[i].geometry, props.stages[i].tip_to_end_length, props.stages[i].fins});
     s.q_rocket    = q_rocket;
     s.q_engine    = q_engine;
     s.mass        = m_current;
@@ -484,6 +484,10 @@ void Rocket::update_mass() {
         M_f += st.m_fuel;
         m_cm += st.m_dry * (base + st.tip_to_end_length - st.dry_CoM())
               + st.m_fuel * (base + st.tip_to_end_length - st.fuel_CoM());
+        if (st.fins.mass > 0) {
+            M += st.fins.mass;
+            m_cm += st.fins.mass * (base + st.tip_to_end_length - st.fins.chord_point(0.5));
+        }
         base += st.tip_to_end_length;
     }
 
@@ -509,6 +513,11 @@ void Rocket::update_mass() {
         I_trans += st.m_dry * (g.transverse_inertia(L) + d_dry * d_dry);
         I_trans += st.m_fuel * (g.transverse_inertia(L_f) + d_fuel * d_fuel);
         I_axial += (st.m_dry + st.m_fuel) * g.axial_inertia();
+        if (st.fins.mass > 0) {
+            double d_fins = (base + L - st.fins.chord_point(0.5)) - z_cm;
+            I_trans += st.fins.mass * (st.fins.transverse_inertia(g.radius) + d_fins * d_fins);
+            I_axial += st.fins.mass * st.fins.axial_inertia(g.radius);
+        }
         base += L;
     }
 

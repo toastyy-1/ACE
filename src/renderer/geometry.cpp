@@ -69,6 +69,46 @@ void appendTriangle(Mesh& m, const RVec3& a, const RVec3& b, const RVec3& c,
     }
 }
 
+void appendFins(Mesh& m, const FinShape& f, float top, float radius, RColor col) {
+    // Corners as (distance out from the body, z).
+    const float zr = top - (float)f.distance, span = (float)f.span;
+    const float root = (float)f.root_chord, tip = (float)f.tip_chord, sweep = (float)f.sweep;
+    const float plan[4][2] = { { 0, zr }, { span, zr - sweep }, { span, zr - sweep - tip }, { 0, zr - root } };
+    const float half = 0.5f * fmaxf((float)f.thickness, 0.01f * root);
+    const float cc = cosf((float)f.cant), sc = sinf((float)f.cant);
+    const float zm = zr - 0.5f * root;
+
+    auto tri = [&](const RVec3& a, const RVec3& b, const RVec3& c) {
+        if (rmath::length(rmath::cross(rmath::sub(b, a), rmath::sub(c, a))) > 1e-9f) appendTriangle(m, a, b, c, col);
+    };
+    // The wireframe can only hide the longer diagonal.
+    auto quad = [&](const RVec3& a, const RVec3& b, const RVec3& c, const RVec3& d) {
+        RVec3 ac = rmath::sub(c, a), bd = rmath::sub(d, b);
+        if (rmath::dot(ac, ac) >= rmath::dot(bd, bd)) { tri(a, b, c); tri(a, c, d); }
+        else                                          { tri(a, b, d); tri(b, c, d); }
+    };
+
+    for (int i = 0; i < f.count; ++i) {
+        const float a = (float)(consts::TAU * i / f.count), c = cosf(a), s = sinf(a);
+        RVec3 p[2][4];
+        for (int side = 0; side < 2; ++side) {
+            for (int k = 0; k < 4; ++k) {
+                const float r = radius + plan[k][0];
+                const float dz = plan[k][1] - zm, n = side ? half : -half;
+                const float t = n * cc + dz * sc;
+                p[side][k] = { r * c - t * s, r * s + t * c, zm + dz * cc - n * sc };
+            }
+        }
+        quad(p[1][0], p[1][1], p[1][2], p[1][3]);
+        quad(p[0][0], p[0][3], p[0][2], p[0][1]);
+        for (int k = 0; k < 4; ++k) {
+            const int j = (k + 1) % 4;
+            if (k == 1 && tip <= 0.0f) continue;   // a delta comes to a point
+            quad(p[0][k], p[0][j], p[1][j], p[1][k]);
+        }
+    }
+}
+
 void appendRevolve(Mesh& m, const std::vector<RVec3>& profile,
                    int sides, RColor col, bool capBase) {
     const int rings = (int)profile.size();

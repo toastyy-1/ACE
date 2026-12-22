@@ -46,7 +46,7 @@ void appendBell(Mesh& m, float zT, float zE, float rT, float rE,
 bool sameDims(const RocketDims& a, const RocketDims& b) {
     return a.length == b.length &&
            a.radius == b.radius && a.engine_dist == b.engine_dist &&
-           a.nose_length == b.nose_length;
+           a.nose_length == b.nose_length && a.sections == b.sections;
 }
 
 } // namespace
@@ -98,6 +98,15 @@ RocketModel::HullBell RocketModel::buildHullBell(RenderBackend& b, const RocketD
     // (low metallic so the white albedo dominates instead of acting as a mirror).
     k = hull.verts.size();
     geom::appendFrustum(hull, tail_z, nose_base, radius, radius, kSides, kBody);
+    setMR(hull, k, 0.12f, 0.30f);
+
+    // Fins.
+    k = hull.verts.size();
+    float top = nose_base;
+    for (size_t i = d.sections.size(); i-- > 0;) {
+        geom::appendFins(hull, d.sections[i].fins, top, (float)d.sections[i].radius, kBody);
+        top -= (float)d.sections[i].length;
+    }
     setMR(hull, k, 0.12f, 0.30f);
 
     // Thin collar where the nose meets the body.

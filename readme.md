@@ -124,8 +124,22 @@ Stage geometry is measured **from the leading edge (tip) of that stage, pointing
 | `gimbal_range_deg` | deg | max nozzle deflection off the body axis |
 | `thrust_curve` | — | path to the stage's thrust curve csv, relative to `rocket.yaml` (required) |
 | `rcs_max_moment` | N·m | 3 element `[x, y, z]` torque authority. Omit for no RCS (experimental feature, kind of a chud temporary solution) |
+| `fins` | — | optional set of fins |
 
 The number of stage entries defines the number of stages. Every stage you define is reported to the FC in `fc_vehicle.stages`.
+
+#### Fins
+
+| key | units |
+| --- | --- |
+| `count` | — |
+| `root_chord` / `tip_chord` | m |
+| `span` | m |
+| `sweep` | m |
+| `thickness` | m |
+| `distance` | m | 
+| `cant_deg` | deg |
+| `mass` | kg | 
 
 #### Thrust curves
 

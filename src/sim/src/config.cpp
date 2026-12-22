@@ -108,6 +108,34 @@ SimConfig load_sim_config(const std::string& path) {
     return cfg;
 }
 
+// reads a stage's fins, s needs its geometry and length set first
+static FinSet read_fins(const fkyaml::node& st, const Stage& s, const std::string& where) {
+    if (!st.is_mapping() || !st.contains("fins")) return {};
+    const fkyaml::node& n = st.at("fins");
+
+    FinSet f;
+    f.count      = value_or(n, "count", 0);
+    f.root_chord = value_or(n, "root_chord", 0.0);
+    f.tip_chord  = value_or(n, "tip_chord", 0.0);
+    f.span       = value_or(n, "span", 0.0);
+    f.sweep      = value_or(n, "sweep", f.root_chord - f.tip_chord);
+    f.thickness  = value_or(n, "thickness", 0.0);
+    f.distance   = value_or(n, "distance", s.tip_to_end_length - f.root_chord);
+    f.cant       = value_or(n, "cant_deg", 0.0) * consts::DEG_TO_RAD;
+    f.mass       = value_or(n, "mass", 0.0);
+
+    if (s.geometry.shape != Shape::Cylinder) {
+        std::cerr << "config error: " << where << " fins only work on a cylinder stage, ignoring\n";
+        return {};
+    }
+    if (f.count < 3 || f.root_chord <= 0 || f.span <= 0 || f.tip_chord < 0 || f.thickness < 0 || f.mass < 0) {
+        std::cerr << "config error: " << where << " fins need count >= 3, root_chord and span > 0, "
+                  << "and tip_chord, thickness, and mass can't be negative, ignoring\n";
+        return {};
+    }
+    return f;
+}
+
 /**
  * @brief reads every rocket entry and its stages
  * @param path rocket yaml file, stage thrust_curve paths are relative to its folder
@@ -250,6 +278,8 @@ std::vector<RocketEntry> load_rocket_config(const std::string& path) {
                         std::cerr << "config error: rocket " << ri << " stage " << si
                                   << " geometry radius must be > 0\n";
                     }
+
+                    s.fins = read_fins(st, s, "rocket " + std::to_string(ri) + " stage " + std::to_string(si));
 
                     std::string curve_file = value_or(st, "thrust_curve", std::string());
                     if (curve_file.empty()) {

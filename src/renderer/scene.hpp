@@ -12,12 +12,21 @@
 
 namespace renderer {
 
+// A stage's fins (metres, radians).
+struct FinShape {
+    int    count = 0;
+    double root_chord = 0, tip_chord = 0, span = 0, sweep = 0, thickness = 0;
+    double distance = 0, cant = 0;
+    bool operator==(const FinShape&) const = default;
+};
+
 // One stage's outer shape (metres). Cones point forward; a sphere's length is
 // its diameter.
 struct HullSection {
     enum Kind { Cylinder, Cone, Sphere } kind;
     double radius;
     double length;
+    FinShape fins{};
     bool operator==(const HullSection&) const = default;
 };
 
