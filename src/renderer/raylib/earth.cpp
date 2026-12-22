@@ -21,7 +21,7 @@ constexpr size_t   kMaxCached   = 4096;
 constexpr uint64_t kKeepFrames  = 120;
 
 // Renderer view space is the body (ECEF) frame rotated +Z(north) -> +Y(up); see
-// rmath::viewBasis / Renderer::ToView. These are that rotation and its inverse.
+// rmath::viewBasis / ViewSpace. These are that rotation and its inverse.
 Vec3 viewToBody(const Vec3& v) { return { v.x, -v.z, v.y }; }
 Vec3 bodyToView(const Vec3& b) { return { b.x, b.z, -b.y }; }
 

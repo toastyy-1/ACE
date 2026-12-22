@@ -338,6 +338,9 @@ FrameInput BgfxBackend::PollInput() {
     prevTab_  = tab;
     bool next = edge && !boost;
     bool prev = edge &&  boost;
+    bool v    = down(GLFW_KEY_V);
+    bool view = v && !prevV_;
+    prevV_ = v;
     // Number keys 1-9 toggle overlays (edge-triggered). GLFW_KEY_1..9 == 49..57.
     int toggle = 0;
     for (int d = 1; d <= 9; ++d) {
@@ -345,7 +348,7 @@ FrameInput BgfxBackend::PollInput() {
         if (now && !prevDigit_[d]) toggle = d;
         prevDigit_[d] = now;
     }
-    return FrameInput{ dx, dy, w, left, mx, my, mz, boost, recenter, next, prev, toggle };
+    return FrameInput{ dx, dy, w, left, mx, my, mz, boost, recenter, next, prev, view, toggle };
 }
 
 float  BgfxBackend::FrameTime() const { return (float)frameDt_; }
@@ -540,8 +543,8 @@ void BgfxBackend::ensureEarth() {
     const uint64_t kEarthFlags = BGFX_SAMPLER_V_CLAMP | BGFX_SAMPLER_MIN_ANISOTROPIC | BGFX_SAMPLER_MAG_ANISOTROPIC;
     // The maps are ~5 GB together. Read the files on worker threads while the bump
     // map decodes here; the textures are then created on this thread, as bgfx runs
-    // single-threaded. Loading still finishes before this returns: the sim waits
-    // on the first frame and must see the finished height map.
+    // single-threaded. Loading finishes before this returns, and the sim waits for
+    // the first frame, so no launch is missed.
     struct EarthMap { bgfx::TextureHandle& tex; const char* path; std::future<bgfxutil::FileBlob> file; };
     EarthMap maps[] = {
         { earthColor_, "src/renderer/bgfx/Earth-Color-Map-32768x16384.dds", {} },

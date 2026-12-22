@@ -23,11 +23,11 @@ git submodule update --init --recursive   # bgfx.cmake, only needed for `make bg
 
 ## 3. Build
 
-There are two renderers. Pick based on what graphics you want.
+There are two renderers. Pick based on what graphics you want. The sim itself always uses a perfectly round Earth as its ground, whichever one you build.
 
 **raylib (lightweight):**
 
-The Earth is a smooth sphere with no terrain, and in this build the sim uses that same sphere as its ground, so launch sites sit at sea level.
+Wireframe graphics on a smooth Earth. This is the main renderer.
 
 ```sh
 make run
@@ -35,7 +35,7 @@ make run
 
 **bgfx (full graphics, experimental):**
 
-Textured Earth with real terrain (the sim's ground follows the bump map), clouds, atmosphere, and
+Textured Earth with terrain (only for looks, it is flattened to sea level around rockets and launch sites), clouds, atmosphere, and
 night lights. Needs the ~500 MB texture archive and the bgfx submodule.
 
 ```sh
@@ -58,7 +58,10 @@ make run-headless
 ```
 
 Camera: `WASD` + `QE` to move, mouse to look, `shift` to boost, `F` to recenter on the vehicle,
-`TAB` to cycle tracked rocket, `1`-`9` toggle HUD overlays.
+`TAB` to cycle tracked rocket, `V` to switch view (orbit, chase, launch pad).
+
+Overlays: `1` predicted trajectory, `2` flown path, `3` labels, `4` pads, `5` telemetry, `6` debug (axes and forces), `7` effects.
+The smoke and the falling spent stages are only drawn, the sim does not simulate them.
 
 ---
 

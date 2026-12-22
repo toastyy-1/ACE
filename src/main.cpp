@@ -15,19 +15,19 @@ static void headless_output(double t, const std::vector<Rocket>& rockets) {
 
 int main() {
     sim::Sim s;
-    s.Run({}, headless_output);
+    s.Run({.on_step = headless_output});
     return 0;
 }
 
 #else
 
 #include "renderer/renderer.hpp"
+#include "renderer/sim_bridge.hpp"
 #ifdef USE_BGFX
 #include "renderer/bgfx/bgfx_backend.hpp"
 #else
 #include "renderer/raylib/raylib_backend.hpp"
 #endif
-#include <thread>
 
 int main() {
     sim::Sim s;
@@ -37,13 +37,12 @@ int main() {
 #else
     renderer::RaylibBackend backend; // make
 #endif
-    renderer::Renderer r(backend, s);
+    renderer::SimBridge bridge(s);
+    renderer::Renderer r(backend, bridge);
 
-    std::thread sim_thread([&]{ s.Run([&]{ return r.IsInitialized(); }); });
+    bridge.Start();
     r.Run();
-
-    s.Stop();
-    sim_thread.join();
+    bridge.Stop();
     return 0;
 }
 

@@ -34,6 +34,7 @@ struct FrameInput {
     // Tab -> next, Shift+Tab -> previous.
     bool  next_target = false;
     bool  prev_target = false;
+    bool  next_view   = false; // cycle the camera mode (V, edge-triggered)
     // Number key 1-9 pressed this frame (edge-triggered), else 0. Toggles overlays.
     int   toggle = 0;
 };

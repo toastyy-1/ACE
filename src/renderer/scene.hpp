@@ -12,6 +12,8 @@
 
 namespace renderer {
 
+struct FlightRecord;
+
 // A stage's fins (metres, radians).
 struct FinShape {
     int    count = 0;
@@ -64,28 +66,34 @@ struct RocketFrame {
     bool  exploded = false;   // this rocket has exploded
     float det_time  = 0.0f;    // seconds elapsed since detonation began
     RVec3 center{};            // rocket position, view space (km) -- explosion anchor
+
+    bool  debris = false;      // a spent stage: no thrust line or plume
+    float time   = 0.0f;       // wall clock (s), for animation
+    RVec3 up{ 0, 1, 0 };       // local vertical, view space
 };
 
 // One rocket, as the HUD sees it.
 struct HudRocket {
-    std::string id;          // Greek ID, e.g. "α3"
+    std::string label;       // Greek ID, e.g. "α3"
     RVec3  view_pos;         // position, view space (km), for screen labels
     bool   exploded;
-    float  thrust;           // [0,1] plume level (the renderer's firing estimate)
-    double length;           // stack length (m); drops at staging
-    double alt_km;           // above the sea-level sphere
-    double vspeed;           // m/s along local up
+    float  thrust;           // [0,1] plume level
+    bool   burning;          // engine lit
+    bool   lifted;           // has left the pad (or never sat on one)
 };
 
 // Everything the HUD shows, gathered once per frame after the 3D pass. A
 // backend that draws its own HUD (RenderBackend::DrawHud) gets this in place
 // of the renderer's default panels.
 struct HudFrame {
-    std::vector<HudRocket> rockets;   // every rocket, indexed like the sim's list
+    std::vector<HudRocket> rockets;   // every rocket, in the sim's order
     int primary = -1;                 // selected rocket, -1 when none are live
 
     // Selected rocket, SI units unless noted.
     double met = 0, mass = 0, fuel = 0;
+    double fuel_full = 0;             // propellant when the active stage took over
+    int    stage = 0;                 // 1-based
+    double mach = 0, q = 0;           // Mach number, dynamic pressure (Pa)
     Vec3   pos_km{};                  // ECEF
     double alt_km = 0, lat_deg = 0, lon_deg = 0;
     double speed = 0, vspeed = 0, accel = 0;
@@ -94,6 +102,9 @@ struct HudFrame {
     double gimbal_deg = 0;            // total nozzle deflection
     double gimbal_x_deg = 0, gimbal_y_deg = 0;   // deflection toward body +X / +Y
     Vec3   rates_dps{};               // body roll / pitch / yaw rates
+
+    const FlightRecord* record = nullptr;   // its events and flight profile
+    const char* view_name = "";             // camera mode
 
     // Overlay toggles (number keys), in key order.
     struct Toggle { int key; const char* name; bool on; };
@@ -113,6 +124,9 @@ struct EarthFrame {
     // is visible between the ground and a rocket sitting on it; the terrain
     // anchors its chunks from this instead.
     Vec3  center_km;
+    // Where rockets, pads and aim points meet the ground (view km). The sim's Earth
+    // is a plain sphere, so a backend with terrain levels it to sea level here.
+    std::vector<RVec3> level_spots;
 };
 
 // The sun and moon at their real positions and sizes, from the ephemeris, for

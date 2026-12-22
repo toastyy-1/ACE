@@ -73,7 +73,7 @@ FrameInput RaylibBackend::PollInput() {
         GetMouseWheelMove(),
         IsMouseButtonDown(MOUSE_BUTTON_LEFT),
         mx, my, mz, boost, recenter,
-        next, prev, toggle,
+        next, prev, IsKeyPressed(KEY_V), toggle,
     };
 }
 

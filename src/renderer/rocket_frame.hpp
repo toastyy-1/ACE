@@ -1,0 +1,18 @@
+#pragma once
+
+#include "scene.hpp"
+#include "view.hpp"
+
+namespace renderer {
+
+/**
+ * @brief places a rocket in the scene for a backend to draw
+ * @param st the rocket (ECEF)
+ * @param view scene frame
+ * @param thrust plume level [0,1]
+ * @param det_time wall time since it exploded (s), negative = intact
+ * @param now wall clock (s)
+ */
+RocketFrame makeRocketFrame(const RocketSnapshot& st, const ViewSpace& view, float thrust, double det_time, double now);
+
+}

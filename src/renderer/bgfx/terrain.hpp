@@ -11,10 +11,10 @@
 // One system covers every altitude: coarse chunks from orbit, ~10 m quads near
 // the ground, and distance-tiered detail textures (TerrainDetail) below a few km.
 //
-// Geometry is the sim's own ground model: vs_terrain samples the same R8
-// heights EarthBumpMap collides with, bilinearly, exactly as the sim does, so a
-// rocket resting on the ground renders resting on it. Shading-only detail
-// (fs_earth) never moves the surface.
+// Heights come from the R8 bump map and are for looks: the sim's Earth is a plain
+// sphere, so the relief eases down to sea level around EarthFrame::level_spots,
+// where rockets and pads touch the ground. Shading-only detail (fs_earth) never
+// moves the surface.
 //
 // Owned by BgfxBackend (like RocketModel); the backend loads the global Earth
 // maps and hands them in each frame.
@@ -57,6 +57,7 @@ private:
     bgfx::UniformHandle u_depth_ = BGFX_INVALID_HANDLE, u_sunDir_ = BGFX_INVALID_HANDLE,
                         u_earthCenter_ = BGFX_INVALID_HANDLE, u_camPos_ = BGFX_INVALID_HANDLE,
                         u_terrain_ = BGFX_INVALID_HANDLE;
+    bgfx::UniformHandle u_level_ = BGFX_INVALID_HANDLE;
     // Per chunk (see vs_terrain.sc).
     bgfx::UniformHandle u_chunkCube_ = BGFX_INVALID_HANDLE, u_chunkA_ = BGFX_INVALID_HANDLE,
                         u_chunkB_ = BGFX_INVALID_HANDLE, u_chunkTrig_ = BGFX_INVALID_HANDLE,

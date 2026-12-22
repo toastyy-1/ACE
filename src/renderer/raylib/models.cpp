@@ -24,13 +24,24 @@ RVec3 along(const RVec3& p, const RVec3& dir, double metres) {
     return { p.x + dir.x * k, p.y + dir.y * k, p.z + dir.z * k };
 }
 
-// Rotation about local +Z (a cone's axis), for spinning the plume layers.
-RMat4 spinZ(float a) {
-    RMat4 m = rmath::identity();
-    m.m[0] = cosf(a); m.m[1] = sinf(a);
-    m.m[4] = -sinf(a); m.m[5] = cosf(a);
-    return m;
+// Two unit vectors square to `d` and each other.
+void basis(const RVec3& d, RVec3& u, RVec3& v) {
+    u = rmath::normalize(rmath::cross(d, std::fabs(d.y) < 0.9f ? RVec3{ 0, 1, 0 } : RVec3{ 1, 0, 0 }));
+    v = rmath::cross(d, u);
 }
+
+// Repeatable noise in [0,1).
+float hash(int i, int salt) {
+    float x = sinf((float)i * 127.1f + (float)salt * 311.7f) * 43758.547f;
+    return x - floorf(x);
+}
+
+RColor mix(RColor a, RColor b, float t) {
+    auto m = [t](unsigned char p, unsigned char q) { return (unsigned char)(p + (q - p) * t); };
+    return { m(a.r, b.r), m(a.g, b.g), m(a.b, b.b), m(a.a, b.a) };
+}
+
+RColor faded(RColor c, float alpha) { c.a = (unsigned char)(clamp01(alpha) * 255.0f); return c; }
 
 RVec3 unit(const RVec3& v) { return rmath::normalize(v); }
 
@@ -46,8 +57,7 @@ Material glow(RColor c, float alpha) {
 } // namespace
 
 void RocketModel::Ensure(RenderBackend& b, const RocketDims& dims) {
-    if (cone_ == 0) {   // first use: the dimension-independent meshes
-        cone_    = b.CreateMesh(geom::buildCone(12));
+    if (diamond_ == 0) {   // first use: the dimension-independent meshes
         diamond_ = b.CreateMesh(geom::buildSphere(1.0f, 2, 4));
         shell_   = b.CreateMesh(geom::buildSphere(1.0f, 8, 12));
     }
@@ -142,8 +152,11 @@ void RocketModel::Draw(RenderBackend& b, const RocketFrame& f) const {
     Material solid;
     solid.lit = true;   // lit = the backend applies aerodynamic heating
     b.DrawModel(hull_, hullM, solid);
+    if (f.heating > 0.25f) drawWake(b, f);
     if (!f.has_engine) return;   // engineless stage (e.g. nosecone): no bell, thrust line or plume
     b.DrawModel(bell_, f.bell, solid);
+
+    if (f.debris) return;
 
     drawThrustAxis(b, f);
     if (f.firing) drawPlume(b, f);
@@ -177,34 +190,92 @@ void RocketModel::drawThrustAxis(RenderBackend& b, const RocketFrame& f) const {
 }
 
 void RocketModel::drawPlume(RenderBackend& b, const RocketFrame& f) const {
-    // Nested wire cones streaming out of the nozzle along the exhaust direction.
-    const double radius = dims_.radius;
-    const double Lm     = dims_.length * 0.8 * f.thrust * f.flick;   // plume length, metres
-    // Each layer turns slowly about the axis (at its own rate and direction), so
-    // the wire flame looks alive rather than static.
-    const float t = (float)b.Time();
-    auto cone = [&](double r0_m, double len_m, RColor c, float alpha, float spin) {
-        RVec3 apex = along(f.nozzle, f.exhaust_dir, len_m);
-        RMat4 m = rmath::mul(rmath::orientCone(f.nozzle, apex, (float)(r0_m * consts::M_TO_KM)), spinZ(t * spin));
-        b.DrawModel(cone_, m, glow(c, alpha * f.thrust));
-    };
-    cone(radius * 1.5,  Lm * 1.25, { 255, 110,  40, 255 }, 0.45f,  0.7f);   // outer haze
-    cone(radius * 1.0,  Lm,        { 255, 160,  60, 255 }, 0.75f, -1.1f);   // flame body
-    cone(radius * 0.55, Lm * 0.6,  { 255, 235, 180, 255 }, 0.90f,  1.9f);   // white-hot core
+    // Streamlines leaving the bell. In thick air the jet is squeezed into a flame
+    // that closes to a point; as the air thins it balloons out into a wide fan.
+    const float vac  = 1.0f - f.air;
+    const float exitR = (float)((dims_.sections.empty() ? dims_.radius : dims_.sections.front().radius) * 1.1);
+    const float len  = (float)fmax(dims_.length, exitR * 8.0) * (0.9f + 1.1f * vac) * (0.35f + 0.65f * f.thrust) * (0.94f + 0.06f * f.flick);
+    RVec3 e1, e2;
+    basis(f.exhaust_dir, e1, e2);
 
-    // Mach diamonds: shock nodes that only form in atmosphere (over/under-
-    // expanded nozzle), so they fade with altitude and down the plume.
+    auto radiusAt = [&](float s) {
+        return exitR * (1.0f + (0.25f + 5.0f * vac * vac) * powf(s, 0.7f)) * powf(1.0f - s, 0.75f * f.air);
+    };
+    auto point = [&](float s, float r, float a) {
+        RVec3 p = along(f.nozzle, f.exhaust_dir, len * s);
+        return along(along(p, e1, r * cosf(a)), e2, r * sinf(a));
+    };
+    const RColor hot = { 255, 244, 214, 255 }, flame = { 255, 160, 60, 255 }, tail = { 190, 60, 20, 255 };
+    auto colour = [&](float s) { return s < 0.35f ? mix(hot, flame, s / 0.35f) : mix(flame, tail, (s - 0.35f) / 0.65f); };
+
+    std::vector<LineVertex> v;
+    const float t = f.time;
+    // Two shells of streamlines; brightness runs down each one in waves.
+    auto shell = [&](int lines, float scale, float reach, float bright, int salt) {
+        const int seg = 14;
+        for (int i = 0; i < lines; ++i) {
+            const float a = (float)consts::TAU * (i + 0.5f * salt) / lines;
+            const float phase = hash(i, salt), speed = 2.2f + 0.8f * hash(i, salt + 7);
+            const float end = reach * (0.8f + 0.2f * sinf(t * 23.0f + phase * 40.0f));
+            LineVertex prev{};
+            for (int k = 0; k <= seg; ++k) {
+                const float s = end * k / seg;
+                const float wave = 0.6f + 0.4f * sinf((float)consts::TAU * (s * 3.0f - t * speed + phase));
+                const float alpha = bright * wave * f.thrust * powf(1.0f - s / (end * 1.001f), 0.8f);
+                const LineVertex cur = { point(s, radiusAt(s) * scale, a), faded(colour(s), alpha) };
+                if (k) { v.push_back(prev); v.push_back(cur); }
+                prev = cur;
+            }
+        }
+    };
+    shell(20, 1.0f, 1.0f, 0.85f, 1);
+    shell(10, 0.45f, 0.65f, 1.0f, 2);
+
+    // Rings carried down the jet give it speed.
+    for (int k = 0; k < 6; ++k) {
+        const float s = (k + t * 3.0f - floorf(t * 3.0f)) / 6.0f, r = radiusAt(s);
+        const RColor c = faded(colour(s), 0.55f * f.thrust * (1.0f - s));
+        const int n = 20;
+        for (int i = 0; i < n; ++i) {
+            v.push_back({ point(s, r, (float)consts::TAU * i / n), c });
+            v.push_back({ point(s, r, (float)consts::TAU * (i + 1) / n), c });
+        }
+    }
+    b.DrawLines(v.data(), v.size(), 1.5f);
+
+    // Mach diamonds: shocks that need air to push back, so they fade with altitude.
     if (f.air <= 0.12f) return;
-    const int   nD      = 5;
-    const float spacing = (float)(radius * 1.7) * (0.15f + 0.5f * (1.0f - f.air));   // metres
-    for (int k = 1; k <= nD; ++k) {
-        float dist = spacing * k;
-        if (dist > Lm * 0.95) break;
-        float fade = 1.0f - (float)(k - 1) / nD;
-        float sz   = (float)(radius * 0.45 * consts::M_TO_KM) * (0.6f + 0.4f * fade);
+    const float spacing = exitR * (1.5f + 1.2f * vac);
+    for (int k = 1; k <= 5; ++k) {
+        const float dist = spacing * k, fade = 1.0f - (k - 1) / 5.0f;
+        if (dist > len * 0.7f) break;
+        const float sz = (float)(exitR * 0.4 * consts::M_TO_KM) * (0.6f + 0.4f * fade);
         b.DrawModel(diamond_, rmath::placeSphere(along(f.nozzle, f.exhaust_dir, dist), sz),
                     glow({ 215, 230, 255, 255 }, f.air * f.thrust * fade));
     }
+}
+
+void RocketModel::drawWake(RenderBackend& b, const RocketFrame& f) const {
+    // Hot streaks peeling off the hull and trailing back along the airflow.
+    const float strength = (f.heating - 0.25f) / 0.75f;
+    RVec3 e1, e2;
+    basis(f.vel_dir, e1, e2);
+    const RVec3 nose = unit({ f.hull.m[8], f.hull.m[9], f.hull.m[10] });
+    const float L = (float)(dims_.length + dims_.nose_length), top = (float)(dims_.cm_dist + dims_.nose_length);
+    std::vector<LineVertex> v;
+    for (int i = 0; i < 28; ++i) {
+        const float cycle = f.time * (3.0f + 2.0f * hash(i, 3)) + hash(i, 4);
+        const int   salt  = 10 + (int)floorf(cycle) % 64;
+        const float age   = cycle - floorf(cycle);
+        const float a = (float)consts::TAU * hash(i, salt), r = (float)dims_.radius * (1.05f + 0.4f * hash(i, salt + 1));
+        RVec3 p = along(f.center, nose, top - L * hash(i, salt + 2));
+        p = along(along(p, e1, r * cosf(a)), e2, r * sinf(a));
+        const float back = L * 1.5f * age, size = L * (0.1f + 0.35f * strength);
+        const float alpha = strength * (1.0f - age);
+        v.push_back({ along(p, f.vel_dir, -back), faded({ 255, 225, 170, 255 }, alpha) });
+        v.push_back({ along(p, f.vel_dir, -back - size), faded({ 255, 90, 20, 255 }, 0.0f) });
+    }
+    b.DrawLines(v.data(), v.size(), 1.5f);
 }
 
 void RocketModel::drawDetonation(RenderBackend& b, const RocketFrame& f) const {
@@ -243,6 +314,24 @@ void RocketModel::drawDetonation(RenderBackend& b, const RocketFrame& f) const {
         float p = a / 0.6f;
         shell(Rmax * (0.4f + 1.8f * p), { 200, 220, 255, 255 }, (1.0f - p) * 0.5f);
     }
+
+    // Fragments: thrown out in all directions, slowed by the air, falling as they cool.
+    std::vector<LineVertex> v;
+    const int n = 110;
+    for (int i = 0; i < n; ++i) {
+        const float z = 1.0f - 2.0f * (i + 0.5f) / n, r = sqrtf(1.0f - z * z), th = 2.399963f * i;
+        const RVec3 dir = { r * cosf(th), z, r * sinf(th) };
+        const float reach = Rmax * 1000.0f * (1.2f + 2.6f * hash(i, 1)), life = 1.5f + 2.5f * hash(i, 2);
+        if (a > life) continue;
+        auto at = [&](float t) {
+            t = fmaxf(t, 0.0f);
+            return along(along(f.center, dir, reach * (1.0f - expf(-1.6f * t))), f.up, -4.9f * t * t);
+        };
+        const float q = a / life;
+        v.push_back({ at(a), faded(mix({ 255, 240, 200, 255 }, { 255, 90, 20, 255 }, q), 1.0f - q) });
+        v.push_back({ at(a - 0.12f), faded({ 255, 90, 20, 255 }, 0.0f) });
+    }
+    b.DrawLines(v.data(), v.size(), 1.5f);
 
     // Lingering smoke: a dim shell that slowly grows and fades out by Dtotal.
     const float s0 = Dfire * 0.6f;

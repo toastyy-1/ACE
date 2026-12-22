@@ -53,15 +53,9 @@ namespace sim {
 
     /**
      * @brief runs the simulation. everything. literally the entire simulation is run in this one function! it drives the time step
-     * @param renderer_ready true if the renderer is ready and loaded and can let the sim start!
-     * @param on_step called after every step (headless output)
+     * @param hooks optional callbacks at the start, after every step, and at the end
      */
-    void Sim::Run(std::function<bool()> renderer_ready, std::function<void(double, const std::vector<Rocket>&)> on_step) {
-        // wait for the renderer to load terrain before placing rockets
-        while (running.load() && renderer_ready && !renderer_ready()) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(5));
-        }
-
+    void Sim::Run(const Hooks& hooks) {
         // array that holds all the rockets
         std::vector<Rocket> rocket_list = {};
 
@@ -79,11 +73,7 @@ namespace sim {
         fc_sim_connector::set_rockets(&rocket_list);
 
         // configure the rocket for starting settings
-        publish_sim_states(rocket_list);
-
-        // snapshots for renderer when its ready
-        using wall_clock = std::chrono::steady_clock;
-        wall_clock::time_point next_publish = wall_clock::now();
+        if (hooks.on_start) hooks.on_start(t, rocket_list);
 
         // stop once max_time is reached
         while (running.load() && (max_time <= 0 || t < max_time - 1e-9)) {
@@ -119,39 +109,13 @@ namespace sim {
             // increment time step
             t += consts::TIME_STEP;
 
-            if (on_step) on_step(t, rocket_list);
-
-            // make snapshot for other threads of sim states
-            if (wall_clock::now() >= next_publish) {
-                publish_sim_states(rocket_list);
-                next_publish = wall_clock::now() + std::chrono::milliseconds(10);
-            }
+            if (hooks.on_step) hooks.on_step(t, rocket_list);
 
             // delay sim a bit so the renderer has something to show
             std::this_thread::sleep_for(std::chrono::duration<double>(consts::STEP_DELAY));
         }
 
-        publish_sim_states(rocket_list); // final states
+        if (hooks.on_finish) hooks.on_finish(t, rocket_list);
     }
-
-    /**
-     * @brief publishes the current states of all objects in the sim to the renderer and other such things that might use it
-     * @param rocket_list
-     */
-    void Sim::publish_sim_states(const std::vector<Rocket>& rocket_list) {
-        scratch_states.clear();
-        scratch_states.reserve(rocket_list.size());
-
-        for (size_t i = 0; i < rocket_list.size(); i++) {
-            RocketState s = rocket_list[i].get_state();
-            s.t = t;
-            scratch_states.push_back(s);
-        }
-
-        std::lock_guard<std::mutex> lk(rocket_states_mutex);
-        std::swap(rocket_states, scratch_states);
-    }
-
-
 
 }

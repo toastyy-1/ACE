@@ -1,6 +1,7 @@
 #pragma once
 
 #include <raylib.h>
+#include "../flight_log.hpp"
 #include "../scene.hpp"
 #include "ground.hpp"
 #include <functional>
@@ -22,7 +23,8 @@ struct HudView {
 
 // The raylib build's HUD, laid out like an aircraft multifunction display:
 // boxed data blocks (cyan captions, white values), bar gauges, a gimbal
-// indicator, and soft-key labels along the bottom edge.
+// indicator, a flight profile, a log of events, and soft-key labels along the
+// bottom edge.
 class DisplayHud {
 public:
     void Init();
@@ -37,12 +39,11 @@ private:
     const Face& face(int size) const;
     int  width(const char* s, int size) const;
 
-    // Note when each vehicle leaves the pad.
-    void track(const HudFrame& hud);
-
     void box(int x, int y, int w, int h, const char* title) const;
     void heading(const HudView& v) const;
-    void flightData(const HudFrame& hud, const HudView& v);
+    void flightData(const HudFrame& hud) const;
+    void events(const HudFrame& hud, const HudView& v) const;
+    void profile(const HudFrame& hud, const HudView& v) const;
     void gimbal(const HudFrame& hud, const HudView& v) const;
     void softKeys(const HudFrame& hud, const HudView& v) const;
     void corner(const HudFrame& hud, const HudView& v);
@@ -50,14 +51,6 @@ private:
     void worldLabels(const HudView& v) const;
 
     std::vector<Face> faces_;
-
-    struct Track { bool lifted; };
-    std::vector<Track> tracks_;
-
-    // Propellant gauge reference for the selected rocket: the most it has held
-    // since it was selected or last staged.
-    int    fuelFor_ = -1;
-    double fuelLength_ = 0.0, fuelMax_ = 0.0;
 
     // Sim speed relative to wall time, sampled twice a second.
     double rateMet_ = 0.0, rateWall_ = -1.0, rate_ = 0.0;

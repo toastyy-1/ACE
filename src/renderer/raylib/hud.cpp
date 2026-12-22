@@ -1,10 +1,9 @@
 #include "hud.hpp"
 #include "theme.hpp"
+#include "../text.hpp"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
-#include <cstdarg>
-#include <cstdio>
 
 namespace renderer {
 
@@ -23,20 +22,9 @@ constexpr int kRow    = 30;   // data row height
 constexpr int kCap    = 20;   // caption text size
 constexpr int kVal    = 24;   // value text size
 constexpr int kKeysH  = 36;   // soft-key strip along the bottom
+constexpr int kSideW  = 290;  // boxes down the right edge
 
 inline Color rl(RColor c) { return { c.r, c.g, c.b, c.a }; }
-
-// printf into a rotating set of buffers, so a few can be alive at once.
-const char* fmt(const char* f, ...) {
-    static char bufs[8][128];
-    static int  next = 0;
-    char* buf = bufs[next++ & 7];
-    va_list ap;
-    va_start(ap, f);
-    vsnprintf(buf, 128, f, ap);
-    va_end(ap);
-    return buf;
-}
 
 // "00:01:23"
 std::string clock(double t) {
@@ -100,27 +88,9 @@ int DisplayHud::width(const char* s, int size) const {
     return (int)std::ceil(MeasureTextEx(f.font, s, (float)f.size, 0.0f).x);
 }
 
-// --- liftoff ------------------------------------------------------------------
-
-void DisplayHud::track(const HudFrame& hud) {
-    // Whether each vehicle has left the pad, for the PAD / COAST state.
-    const size_t n = hud.rockets.size();
-    if (tracks_.size() != n) {
-        tracks_.clear();
-        for (const HudRocket& r : hud.rockets) tracks_.push_back({ r.alt_km > 0.05 });
-        return;
-    }
-    for (size_t i = 0; i < n; ++i) {
-        const HudRocket& r = hud.rockets[i];
-        if (r.thrust > 0.35f && r.vspeed > 2.0) tracks_[i].lifted = true;
-    }
-}
-
 // --- drawing -----------------------------------------------------------------
 
 void DisplayHud::Draw(const HudFrame& hud, const HudView& v) {
-    track(hud);
-
     // Sim time per wall second, refreshed twice a second.
     if (rateWall_ < 0.0 || v.now - rateWall_ >= 0.5) {
         if (rateWall_ >= 0.0) rate_ = (hud.met - rateMet_) / (v.now - rateWall_);
@@ -132,7 +102,9 @@ void DisplayHud::Draw(const HudFrame& hud, const HudView& v) {
     if (hud.show_labels) markers(hud, v);
     if (v.haveHeading) heading(v);
     if (hud.show_telemetry) {
-        flightData(hud, v);
+        flightData(hud);
+        events(hud, v);
+        profile(hud, v);
         gimbal(hud, v);
     }
     corner(hud, v);
@@ -174,28 +146,17 @@ void DisplayHud::heading(const HudView& v) const {
                  { (float)cx + 6, (float)line - 8 }, rl(theme::kPrimary));
 }
 
-void DisplayHud::flightData(const HudFrame& hud, const HudView&) {
+void DisplayHud::flightData(const HudFrame& hud) const {
     const bool live = hud.primary >= 0;
     const HudRocket* p = live ? &hud.rockets[hud.primary] : nullptr;
-
-    // Propellant reference: reset on a new selection or at staging.
-    if (live && (hud.primary != fuelFor_ || p->length < fuelLength_ - 0.05)) {
-        fuelFor_ = hud.primary;
-        fuelMax_ = hud.fuel;
-    }
-    if (live) {
-        fuelMax_    = std::max(fuelMax_, hud.fuel);
-        fuelLength_ = p->length;
-    }
 
     const char* state = "--";
     RColor stateC = theme::kInactive;
     if (live) {
-        bool lifted = (size_t)hud.primary < tracks_.size() && tracks_[hud.primary].lifted;
-        if (p->exploded)          { state = "LOST";  stateC = theme::kWarn; }
-        else if (p->thrust > 0.5f) { state = "BURN";  stateC = theme::kActive; }
-        else if (!lifted)          { state = "PAD";   stateC = theme::kPrimary; }
-        else                       { state = "COAST"; stateC = theme::kPrimary; }
+        if (p->exploded)      { state = "LOST";  stateC = theme::kWarn; }
+        else if (p->burning)  { state = "BURN";  stateC = theme::kActive; }
+        else if (!p->lifted)  { state = "PAD";   stateC = theme::kPrimary; }
+        else                  { state = "COAST"; stateC = theme::kPrimary; }
     }
 
     // Rows are collected first to size the box, then drawn. An empty caption
@@ -207,19 +168,22 @@ void DisplayHud::flightData(const HudFrame& hud, const HudView&) {
     };
     auto gap = [&]() { rows.push_back({ "", "", theme::kPrimary }); };
 
-    row("VEH",   live ? fmt("%s  %d/%zu", p->id.c_str(), hud.primary + 1, hud.rockets.size()) : "--");
+    row("VEH",   live ? fmt("%s  %d/%zu", p->label.c_str(), hud.primary + 1, hud.rockets.size()) : "--");
     row("MET",   clock(hud.met));
     row("STATE", state, stateC);
+    row("STAGE", live ? fmt("%d", hud.stage) : "--");
     gap();
     row("ALT",   fmt("%.3f KM", hud.alt_km));
     row("VEL",   fmt("%.1f M/S", hud.speed));
     row("V/S",   fmt("%+.1f M/S", hud.vspeed));
+    row("MACH",  hud.mach > 0.005 ? fmt("%.2f", hud.mach) : "--");
+    row("Q",     fmt("%.1f KPA", hud.q / 1e3));
     row("ACC",   fmt("%.2f G", hud.accel / 9.80665));
     row("PITCH", fmt("%+.2f°", hud.pitch_deg));
     gap();
-    row("ROLL RATE",  fmt("%+.2f °/S", hud.rates_dps.x));
-    row("PITCH RATE", fmt("%+.2f °/S", hud.rates_dps.y));
-    row("YAW RATE",   fmt("%+.2f °/S", hud.rates_dps.z));
+    row("ROLL RATE",  fmt("%+.2f °/S", hud.rates_dps.z));
+    row("PITCH RATE", fmt("%+.2f °/S", hud.rates_dps.x));
+    row("YAW RATE",   fmt("%+.2f °/S", hud.rates_dps.y));
     gap();
     row("LAT",   fmt("%.4f° %c", std::fabs(hud.lat_deg), hud.lat_deg >= 0 ? 'N' : 'S'));
     row("LON",   fmt("%.4f° %c", std::fabs(hud.lon_deg), hud.lon_deg >= 0 ? 'E' : 'W'));
@@ -275,14 +239,58 @@ void DisplayHud::flightData(const HudFrame& hud, const HudView&) {
         DrawRectangle(bx + 2, by + 2, (int)((bw - 4) * frac), bh - 4, rl(fill));
         ty += kRow;
     };
-    float prop = fuelMax_ > 0.0 ? (float)(hud.fuel / fuelMax_) : 0.0f;
+    float prop = hud.fuel_full > 0.0 ? (float)(hud.fuel / hud.fuel_full) : 0.0f;
     gauge("PROP", prop, prop < 0.05f ? theme::kWarn : (prop < 0.15f ? theme::kCaution : theme::kActive));
     gauge("THR",  live ? p->thrust : 0.0f, theme::kActive);
 }
 
+void DisplayHud::events(const HudFrame& hud, const HudView& v) const {
+    // The latest moments of the selected flight, newest at the bottom.
+    if (!hud.record || hud.record->events.empty()) return;
+    const std::vector<FlightEvent>& ev = hud.record->events;
+    const size_t shown = std::min<size_t>(ev.size(), 9);
+    const int row = 25, x = v.width - kMargin - kSideW, y = kMargin + 74;
+    const int h = 36 + (int)shown * row + 8;
+    if (y + h > v.height - kKeysH - 2 * kMargin - 290) return;   // no room on a short window
+    box(x, y, kSideW, h, "EVENTS");
+    for (size_t i = 0; i < shown; ++i) {
+        const FlightEvent& e = ev[ev.size() - shown + i];
+        const bool lost = hud.rockets[hud.primary].exploded && e.text == "VEHICLE LOST";
+        const int ty = y + 36 + (int)i * row;
+        Text(clock(e.t).c_str(), x + kInset, ty, kCap, theme::kInactive);
+        Text(e.text.c_str(), x + kInset + 80, ty, kCap, lost ? theme::kWarn : theme::kPrimary);
+    }
+}
+
+void DisplayHud::profile(const HudFrame& hud, const HudView& v) const {
+    // Altitude against downrange distance, each axis scaled to fit.
+    if (!hud.record || hud.record->profile.size() < 2) return;
+    const std::vector<ProfilePoint>& pts = hud.record->profile;
+    const int w = kSideW, h = 190;
+    const int x = v.width - kMargin - w, y = v.height - kKeysH - kMargin - 290 - 12 - h;
+    if (y < kMargin + 74 + 36 + 9 * 25 + 8 + 12) return;
+    box(x, y, w, h, "PROFILE");
+
+    float maxR = 0.1f, maxA = 0.1f;
+    for (const ProfilePoint& p : pts) { maxR = std::max(maxR, p.range_km); maxA = std::max(maxA, p.alt_km); }
+    const char* top = fmt("%.*f KM", maxA < 10.0f ? 1 : 0, maxA);
+    Text(top, x + w - kInset - width(top, kCap), y + 8, kCap, theme::kInactive);
+    const char* end = fmt("%.*f KM", maxR < 10.0f ? 1 : 0, maxR);
+    Text(end, x + w - kInset - width(end, 18), y + h - 24, 18, theme::kInactive);
+
+    const float px = (float)(x + kInset), pw = (float)(w - 2 * kInset);
+    const float py = (float)(y + h - 28), ph = (float)(h - 70);
+    DrawLineV({ px, py }, { px + pw, py }, rl(theme::kBorder));
+    DrawLineV({ px, py }, { px, py - ph }, rl(theme::kBorder));
+    auto at = [&](const ProfilePoint& p) { return Vector2{ px + pw * p.range_km / maxR, py - ph * std::max(p.alt_km, 0.0f) / maxA }; };
+    for (size_t i = 1; i < pts.size(); ++i) DrawLineV(at(pts[i - 1]), at(pts[i]), rl(theme::kSelect));
+    const Vector2 now = at(pts.back());
+    diamond(now.x, now.y, 5.0f, theme::kPrimary);
+}
+
 void DisplayHud::gimbal(const HudFrame& hud, const HudView& v) const {
     // Nozzle deflection on a two-axis indicator; the ring is the scale.
-    const int w = 240, h = 290;
+    const int w = kSideW, h = 290;
     const int x = v.width - kMargin - w, y = v.height - kKeysH - kMargin - h;
     box(x, y, w, h, "GIMBAL");
 
@@ -319,7 +327,7 @@ void DisplayHud::softKeys(const HudFrame& hud, const HudView& v) const {
     DrawLine(0, y, v.width, y, rl(theme::kBorder));
 
     // Keys start on the screen margin, flush with the data block above them.
-    const int key = 160, gap = 12;
+    const int key = 136, gap = 10;
     int x = kMargin;
     for (const HudFrame::Toggle& t : hud.toggles) {
         std::string name = std::to_string(t.key) + " " + t.name;
@@ -329,12 +337,12 @@ void DisplayHud::softKeys(const HudFrame& hud, const HudView& v) const {
              t.on ? theme::kPrimary : theme::kInactive);
         x += key + gap;
     }
-    const char* hints = "TAB NEXT    F CENTER    WASD/QE MOVE    WHEEL ZOOM";
-    Text(hints, v.width - kMargin - width(hints, kCap), y + 6, kCap, theme::kInactive);
+    const char* hints = "V VIEW    TAB NEXT    F CENTER    WASD/QE MOVE    WHEEL ZOOM";
+    if (x + width(hints, kCap) + kMargin < v.width) Text(hints, v.width - kMargin - width(hints, kCap), y + 6, kCap, theme::kInactive);
 }
 
 void DisplayHud::corner(const HudFrame& hud, const HudView& v) {
-    const char* s = fmt("SIM x%.1f     %d FPS", rate_, v.fps);
+    const char* s = fmt("%s     SIM x%.1f     %d FPS", hud.view_name, rate_, v.fps);
     Text(s, v.width - kMargin - width(s, kCap), kMargin, kCap, theme::kInactive);
     // A lost vehicle gets a red caution tile, like a warning annunciator.
     if (hud.primary >= 0 && hud.rockets[hud.primary].exploded) {
@@ -357,11 +365,11 @@ void DisplayHud::markers(const HudFrame& hud, const HudView& v) const {
         if (r.exploded) {
             DrawLineV({ sp.x - 5, sp.y - 5 }, { sp.x + 5, sp.y + 5 }, rl(theme::kWarn));
             DrawLineV({ sp.x - 5, sp.y + 5 }, { sp.x + 5, sp.y - 5 }, rl(theme::kWarn));
-            Text(r.id.c_str(), (int)sp.x + 9, (int)sp.y - 22, kCap, theme::kWarn);
+            Text(r.label.c_str(), (int)sp.x + 9, (int)sp.y - 22, kCap, theme::kWarn);
             continue;
         }
         diamond(sp.x, sp.y, 5.0f, theme::kPrimary);
-        Text(r.id.c_str(), (int)sp.x + 9, (int)sp.y - 22, kCap, theme::kPrimary);
+        Text(r.label.c_str(), (int)sp.x + 9, (int)sp.y - 22, kCap, theme::kPrimary);
     }
 }
 

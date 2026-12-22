@@ -13,12 +13,13 @@ $output v_texcoord0, v_wpos, v_local, v_logz
 // *offset* from that centre built only from small, cancellation-free terms, so
 // the surface is exact to well under a millimetre at any zoom and never swims.
 //
-// Height: the same R8 map, sampled bilinearly exactly as EarthBumpMap does for the
-// sim, so the rendered ground is the ground the sim collides with.
+// Height: the same R8 map, sampled bilinearly levelled to the sphere the sim
+// flies over around every rocket and pad on the ground (u_level).
 
 SAMPLER2D(s_bump, 1);          // height map (R8, EarthBumpMap)
 uniform vec4 u_depth;          // x: far plane (logarithmic depth)
 uniform vec4 u_terrain;        // x: sea-level radius (m), y: height scale (m), zw: height map size (texels)
+uniform vec4 u_level[8];       // xyz: spot kept at sea level, view space (km), w: 1 = in use
 uniform vec4 u_chunkCube;      // xyz: cube point at the chunk centre (body frame), w: its length
 uniform vec4 u_chunkA;         // xyz: face A axis (body)
 uniform vec4 u_chunkB;         // xyz: face B axis (body)
@@ -62,8 +63,8 @@ float heightAt(vec2 base, vec2 r) {
         return texture2DLod(s_bump, (base + r) / size, u_chunkLod.x).x;
 
     // Four texel-centre fetches + weights computed here: hardware bilinear only
-    // has ~8 bits of weight precision, which terraces slopes up close. Indexing
-    // matches EarthBumpMap::sampleHeight01 (wrap in u via the sampler, clamp in v).
+    // has ~8 bits of weight precision, which terraces slopes up close. Sampling
+    // wraps in u via the sampler and clamps in v.
     vec2 f  = r - 0.5;
     vec2 i  = floor(f);
     vec2 w  = f - i;
@@ -107,7 +108,13 @@ void main() {
     vec2 r    = u_chunkTex.zw + vec2(dlon * size.x * (1.0/6.28318531), dcol * size.y * (1.0/3.14159265));
     float h   = heightAt(u_chunkTex.xy, r);
 
-    float elev = h * u_terrain.y - a_position.z * u_chunkLod.y;    // skirt ring hangs down
+    vec3  sea  = dn * u_terrain.x;
+    vec3  at   = u_chunkOrigin.xyz + vec3(sea.x, sea.z, -sea.y) * 0.001;
+    float rise = 1.0;
+    for (int i = 0; i < 8; ++i)
+        if (u_level[i].w > 0.0) rise = min(rise, smoothstep(6.0, 25.0, distance(at, u_level[i].xyz)));
+
+    float elev = h * u_terrain.y * rise - a_position.z * u_chunkLod.y;    // skirt ring hangs down
     vec3  off  = dn * u_terrain.x + n * elev;                        // body metres from the anchor
     vec3  wpos = u_chunkOrigin.xyz + vec3(off.x, off.z, -off.y) * 0.001;   // body -> view (km)
 

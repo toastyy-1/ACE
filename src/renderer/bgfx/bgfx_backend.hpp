@@ -65,6 +65,7 @@ private:
     double prevX_ = 0, prevY_ = 0;
     bool   havePrev_ = false;
     bool   prevTab_ = false;           // edge-detect Tab for primary-rocket cycling
+    bool   prevV_ = false;             // edge-detect V for the camera mode
     bool   prevDigit_[10] = {};        // edge-detect number keys 1-9 for overlay toggles
     float  wheel_ = 0;                 // accumulated by the scroll callback
     double startTime_ = 0, lastTime_ = 0, frameDt_ = 0;

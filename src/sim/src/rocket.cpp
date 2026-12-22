@@ -64,10 +64,6 @@ Rocket::~Rocket() {
  * @return state struct of the rocket
  */
 RocketState Rocket::get_state() const {
-    double length = 0;
-    for (int i = active_idx; i < num_stages(); i++) length += props.stages[i].tip_to_end_length;
-    double s_engine = active_stage().tip_to_end_length - active_stage().engine_distance;
-
     RocketState s;
     s.r           = r;
     s.v           = v;
@@ -76,18 +72,10 @@ RocketState Rocket::get_state() const {
     s.a_grav      = grav_accel;
     s.a_thrust    = thrust_accel;
     s.a_drag      = drag_accel;
-    for (int i = active_idx; i < num_stages(); i++) s.stack.push_back({props.stages[i].geometry, props.stages[i].tip_to_end_length, props.stages[i].fins});
     s.q_rocket    = q_rocket;
     s.q_engine    = q_engine;
     s.mass        = m_current;
     s.fuel        = m_fuel_current;
-    s.length      = length;
-    s.cm_dist     = length - z_cm;
-    s.engine_dist = length - s_engine;
-    s.radius      = props.max_radius(active_idx);
-    s.nose_length = props.nosecone_length;
-    s.has_engine  = active_stage().m_fuel_full > 0;
-    s.init        = start_state;
     s.detonation_active = exploded;
     return s;
 }

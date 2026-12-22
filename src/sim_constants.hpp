@@ -25,9 +25,6 @@ constexpr double p_b  = 1.2250;
 constexpr double p_sl = 101325.0;
 constexpr double GROUND_FRICTION_COEFF = 0.8;
 
-// Rendering
-constexpr float SIM_TO_RENDER = 0.001f;
-
 // Unit Conversions
 constexpr double M_TO_KM   = 1.0e-3;
 constexpr double KM_TO_M   = 1.0e3;

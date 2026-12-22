@@ -10,7 +10,7 @@
 //
 // All transforms here operate in *view space* (km, the rocket-centred shifted
 // scene) unless noted. The precision-critical ECI subtraction stays in double
-// inside Renderer::ToView; matrices only ever see the small local offsets.
+// inside ViewSpace; matrices only ever see the small local offsets.
 
 namespace renderer {
 
@@ -62,12 +62,12 @@ inline RMat4 fromQuat(double w, double x, double y, double z) {
     return o;
 }
 
-// The fixed linear part of Renderer::ToView: ECI-metres -> view-km with the
+// The fixed linear part of ViewSpace (view.hpp): ECEF metres -> view km with the
 // metre->km scale and a +Z(north)->+Y(up) reorientation. This is a proper
 // rotation (RotateX(-90 deg), determinant +1) so it preserves triangle winding
 // and normals; a bare axis *swap* would be a reflection and turn every mesh
-// inside out. Must stay in lockstep with Renderer::ToView. No translation (the
-// shift is applied separately, in double, via translate(ToView(P))).
+// inside out. Must stay in lockstep with ViewSpace. No translation (the shift is
+// applied separately, in double, via translate(view.at(p))).
 inline RMat4 viewBasis(float metresToKm) {
     RMat4 o{};
     o.m[0]  = metresToKm;   // out.x =  s * in.x
@@ -79,6 +79,8 @@ inline RMat4 viewBasis(float metresToKm) {
 
 // --- view-space placement helpers (operate on already-shifted km coords) -----
 
+// a + b * k
+inline RVec3 add(const RVec3& a, const RVec3& b, float k = 1.0f) { return { a.x+b.x*k, a.y+b.y*k, a.z+b.z*k }; }
 inline RVec3 sub(const RVec3& a, const RVec3& b) { return { a.x-b.x, a.y-b.y, a.z-b.z }; }
 inline float dot(const RVec3& a, const RVec3& b) { return a.x*b.x + a.y*b.y + a.z*b.z; }
 inline RVec3 cross(const RVec3& a, const RVec3& b) {

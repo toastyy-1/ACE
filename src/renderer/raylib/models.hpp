@@ -4,8 +4,8 @@
 #include <vector>
 
 // raylib's rocket: a wireframe hull + gimballed bell with its thrust line, an
-// exhaust plume of nested wire cones with Mach diamonds, and the detonation as
-// expanding wire shells.
+// exhaust plume of flowing streamlines that widens as the air thins, hot streaks
+// when it flies fast through air, and the detonation as shells and fragments.
 // Drawn through the backend interface; the backend turns every mesh into its
 // outline (see wire.hpp). Separate from bgfx's model so each can evolve alone.
 
@@ -22,6 +22,7 @@ public:
 private:
     void drawThrustAxis(RenderBackend& b, const RocketFrame& f) const;
     void drawPlume(RenderBackend& b, const RocketFrame& f) const;
+    void drawWake(RenderBackend& b, const RocketFrame& f) const;
     void drawDetonation(RenderBackend& b, const RocketFrame& f) const;
 
     struct HullBell { RocketDims dims; MeshHandle hull; MeshHandle bell; };
@@ -32,7 +33,6 @@ private:
     RocketDims dims_{};             // dims of the selected hull/bell
     MeshHandle hull_    = 0;        // selected by Ensure, drawn by Draw
     MeshHandle bell_    = 0;
-    MeshHandle cone_    = 0;        // unit cone: plume layers
     MeshHandle diamond_ = 0;        // unit octahedron: Mach diamonds
     MeshHandle shell_   = 0;        // unit sphere: explosion shells
 };

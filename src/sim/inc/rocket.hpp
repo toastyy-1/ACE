@@ -7,13 +7,13 @@
 #include "sim/inc/ins.hpp"
 #include "sim/inc/data_export.hpp"
 #include "sim/inc/ephemeris.hpp"
+#include "sim/inc/ground.hpp"
 #include "flight-controller/fc_sim_connector.hpp"
 #include <algorithm>
 #include <array>
 #include <memory>
 #include <string>
 #include <vector>
-#include "renderer/earth_surface.hpp"
 
 struct RocketStartState {
     Vec3 origin_r_eci;
@@ -133,29 +133,16 @@ struct FinSet {
     double transverse_inertia(double R) const { return 0.5 * axial_inertia(R) + mac() * mac() / 12.0; }
 };
 
-// geometry of stage
-struct StageProperties {
-    Geometry geometry;
-    double length;
-    FinSet fins;
-};
-
 // rocket state
 struct RocketState {
     bool detonation_active = false;
 
-    double t = 0;
     double mass = 0, fuel = 0;
-    double length = 0, cm_dist = 0, engine_dist = 0, radius = 0;
-    double nose_length = 0;
-    bool has_engine = true;
 
     Vec3 r{}, v{}, a{}, w{};
     Vec3 a_grav{}, a_thrust{}, a_drag{};
-    std::vector<StageProperties> stack;
     Quat q_rocket{1, 0, 0, 0};
     Quat q_engine{1, 0, 0, 0};
-    RocketStartState init{};
 };
 
 struct Stage {
@@ -249,6 +236,10 @@ class Rocket {
     const std::string& get_name() const { return name; }
     bool is_exploded() { return exploded; }
     int active_stage_idx() const { return active_idx; } // index the fc's stage array with this
+    const RocketProps& get_props() const { return props; }
+    const RocketStartState& get_start_state() const { return start_state; }
+    double get_z_cm() const { return z_cm; }         // combined CoM from the active stage's aft edge (m)
+    double get_throttle() const { return throttle; } // fraction of the thrust curve
 
     ///////////////////////////////////////////////////////////////////////////////////////////////
     // setters                                                                                   //
@@ -307,7 +298,7 @@ class Rocket {
     void apply_fc_commands();
 
     // topography
-    renderer::EarthSurface* topo = &renderer::EarthSurface::Get();
+    RoundEarth* topo = &RoundEarth::Get();
 
     // sun and moon gravity
     bool moon_gravity = false;

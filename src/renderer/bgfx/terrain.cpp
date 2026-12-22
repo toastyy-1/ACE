@@ -22,8 +22,11 @@ constexpr int kGrid = 32;
 // bilinear surface. Ground detail below that comes from TerrainDetail.
 constexpr int kMaxLevel = 15;
 
+// Spots levelled per frame, the nearest ones. Matches vs_terrain.
+constexpr int kLevelSpots = 8;
+
 // Renderer view space is the body (ECEF) frame rotated +Z(north) -> +Y(up); see
-// rmath::viewBasis / Renderer::ToView. These are that rotation and its inverse.
+// rmath::viewBasis / ViewSpace. These are that rotation and its inverse.
 Vec3 viewToBody(const Vec3& v) { return { v.x, -v.z, v.y }; }
 Vec3 bodyToView(const Vec3& b) { return { b.x, b.z, -b.y }; }
 
@@ -79,6 +82,7 @@ void Terrain::Init(const bgfx::VertexLayout& layout) {
     u_earthCenter_ = bgfx::createUniform("u_earthCenter", bgfx::UniformType::Vec4);
     u_camPos_      = bgfx::createUniform("u_camPos",      bgfx::UniformType::Vec4);
     u_terrain_     = bgfx::createUniform("u_terrain",     bgfx::UniformType::Vec4);
+    u_level_       = bgfx::createUniform("u_level",       bgfx::UniformType::Vec4, kLevelSpots);
     u_chunkCube_   = bgfx::createUniform("u_chunkCube",   bgfx::UniformType::Vec4);
     u_chunkA_      = bgfx::createUniform("u_chunkA",      bgfx::UniformType::Vec4);
     u_chunkB_      = bgfx::createUniform("u_chunkB",      bgfx::UniformType::Vec4);
@@ -97,7 +101,7 @@ void Terrain::Destroy() {
     vbh_ = BGFX_INVALID_HANDLE; ibh_ = BGFX_INVALID_HANDLE; prog_ = BGFX_INVALID_HANDLE;
     detail_.Destroy();
     for (bgfx::UniformHandle* u : { &s_color_, &s_bump_, &s_night_, &s_rough_, &s_cloud_, &s_detail_,
-                                    &u_depth_, &u_sunDir_, &u_earthCenter_, &u_camPos_, &u_terrain_,
+                                    &u_depth_, &u_sunDir_, &u_earthCenter_, &u_camPos_, &u_terrain_, &u_level_,
                                     &u_chunkCube_, &u_chunkA_, &u_chunkB_, &u_chunkTrig_, &u_chunkOrigin_,
                                     &u_chunkTex_, &u_chunkLod_, &u_detail_, &u_detailMask_ }) {
         if (bgfx::isValid(*u)) bgfx::destroy(*u);
@@ -125,7 +129,16 @@ void Terrain::Draw(const EarthFrame& f, const RCamera& cam, float aspect, float 
     // The height map's texel size sets each chunk's sampling mip.
     const double texel_m = consts::TAU * R / bump_w;
 
+    std::vector<RVec3> spots = f.level_spots;
+    auto range = [&](const RVec3& p) { return rmath::length(rmath::sub(p, f.cam_pos)); };
+    std::sort(spots.begin(), spots.end(), [&](const RVec3& a, const RVec3& b) { return range(a) < range(b); });
+    float level[kLevelSpots * 4] = {};
+    for (int i = 0; i < kLevelSpots && i < (int)spots.size(); ++i) {
+        level[i*4] = spots[i].x; level[i*4 + 1] = spots[i].y; level[i*4 + 2] = spots[i].z; level[i*4 + 3] = 1.0f;
+    }
+
     for (const TerrainChunk& c : chunks_) {
+        bgfx::setUniform(u_level_, level, kLevelSpots);
         setVec4(u_depth_, far_plane, 0, 0, 0);
         setVec4(u_sunDir_, f.sun_dir.x, f.sun_dir.y, f.sun_dir.z, 0);
         setVec4(u_earthCenter_, f.center.x, f.center.y, f.center.z, 0);

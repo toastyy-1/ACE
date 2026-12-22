@@ -22,12 +22,16 @@ FC_C_OBJS   := $(addprefix build/flight-controller/,$(FC_C_SRCS:.c=.o))
 FC_LIB      := build/flight-controller/sub-o-example.so
 FC_PIC_OBJS := $(addprefix build/flight-controller/pic/,$(FC_C_SRCS:.c=.o))
 
+# the library rocket.yaml loads, built by the run targets
+EXAMPLE_LIB := build/flight-controller/sub-o-example.so
+EXAMPLE_SRC := $(wildcard src/flight-controller/sub-o-example/src/*.cpp)
+
 SIM_SRCS    := src/main.cpp \
                src/sim/src/sim.cpp src/sim/src/rocket.cpp src/sim/src/control.cpp src/sim/src/drag.cpp src/sim/src/propulsion.cpp src/sim/src/gravitation.cpp src/sim/src/atmosphere.cpp src/sim/src/ephemeris.cpp src/sim/src/dop853.cpp \
                src/sim/src/config.cpp src/sim/src/data_export.cpp src/flight-controller/fc_api.cpp \
                $(FC_CXX_SRCS)
 
-COMMON_SRCS := $(SIM_SRCS) src/renderer/renderer.cpp src/renderer/geometry.cpp src/renderer/terrain_lod.cpp
+COMMON_SRCS := $(SIM_SRCS) $(wildcard src/renderer/*.cpp)
 
 # Every header under src/. The programs are built in one step from their .cpp
 # files, so without these as prerequisites a header-only edit (theme colours,
@@ -44,16 +48,16 @@ build/flight-controller/pic/%.o: %.c src/flight-controller/fc_api.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -fPIC -c $< -o $@
 
+$(EXAMPLE_LIB): $(EXAMPLE_SRC) $(HEADERS)
+	@mkdir -p $(@D)
+	$(CXX) $(CXXFLAGS) -fPIC -shared $(FC_LIB_LDFLAGS) $(EXAMPLE_SRC) -o $@
+
 fc-lib: $(FC_PIC_OBJS)
 	@mkdir -p $(dir $(FC_LIB))
 	$(CXX) $(CXXFLAGS) -fPIC -shared $(FC_LIB_LDFLAGS) $(FC_CXX_SRCS) $(FC_PIC_OBJS) -o $(FC_LIB)
 
 # --- raylib backend (`make`): wireframe, no textures, no bgfx needed ---
-RAYLIB_SRCS := src/renderer/raylib/raylib_backend.cpp src/renderer/raylib/models.cpp \
-               src/renderer/raylib/wire.cpp src/renderer/raylib/earth.cpp \
-               src/renderer/raylib/earth_surface.cpp src/renderer/raylib/ground.cpp \
-               src/renderer/raylib/hud.cpp src/renderer/raylib/coastline.cpp \
-               src/renderer/raylib/sky.cpp
+RAYLIB_SRCS := $(wildcard src/renderer/raylib/*.cpp)
 RAYLIB_ARCH := -march=native
 TARGET      := program
 
@@ -61,8 +65,7 @@ TARGET      := program
 EPHEMERIS   := config/de440s.bsp
 
 # --- bgfx backend (`make bgfx`) ---
-BGFX_SRCS   := src/renderer/bgfx/bgfx_backend.cpp src/renderer/bgfx/bgfx_util.cpp src/renderer/bgfx/models.cpp \
-               src/renderer/bgfx/earth_bump_map.cpp src/renderer/bgfx/terrain.cpp src/renderer/bgfx/terrain_detail.cpp
+BGFX_SRCS   := $(wildcard src/renderer/bgfx/*.cpp)
 BGFX_ARCH   := -mtune=native
 BGFX_TARGET := program-bgfx
 BGFX_DIR    := build/bgfx
@@ -80,8 +83,7 @@ BGFX_LIBS   := $(BGFX_DIR)/cmake/bgfx/libbgfx.a \
                $(BGFX_DIR)/cmake/bimg/libbimg.a \
                $(BGFX_DIR)/cmake/bx/libbx.a
 
-# --- headless (`make headless`): no renderer, the ground is the same plain sphere as the raylib build ---
-HEADLESS_SRCS   := src/renderer/raylib/earth_surface.cpp
+# --- headless (`make headless`): no renderer ---
 HEADLESS_DEFS   := -DHEADLESS
 HEADLESS_TARGET := program-headless
 
@@ -121,7 +123,7 @@ endif
 $(TARGET): $(COMMON_SRCS) $(RAYLIB_SRCS) $(FC_C_OBJS) $(HEADERS) | $(EPHEMERIS)
 	$(CXX) $(CXXFLAGS) $(RAYLIB_ARCH) $(COMMON_SRCS) $(RAYLIB_SRCS) $(FC_C_OBJS) -o $@ $(LDLIBS) $(FC_LDFLAGS)
 
-run: $(TARGET)
+run: $(TARGET) $(EXAMPLE_LIB)
 	./$(TARGET)
 
 # ---------------------------------------------------------------------------
@@ -136,7 +138,7 @@ $(BGFX_TARGET): $(COMMON_SRCS) $(BGFX_SRCS) $(FC_C_OBJS) $(HEADERS) shaders-bgfx
 	$(CXX) $(CXXFLAGS) $(BGFX_ARCH) $(BGFX_DEFS) $(BGFX_INCS) \
 	    $(COMMON_SRCS) $(BGFX_SRCS) $(FC_C_OBJS) -o $@ $(BGFX_LIBS) $(BGFX_SYSLIBS) $(FC_LDFLAGS)
 
-run-bgfx: bgfx
+run-bgfx: bgfx $(EXAMPLE_LIB)
 	./$(BGFX_TARGET)
 
 # ---------------------------------------------------------------------------
@@ -144,10 +146,10 @@ run-bgfx: bgfx
 # ---------------------------------------------------------------------------
 headless: $(HEADLESS_TARGET)
 
-$(HEADLESS_TARGET): $(SIM_SRCS) $(HEADLESS_SRCS) $(FC_C_OBJS) $(HEADERS) | $(EPHEMERIS)
-	$(CXX) $(CXXFLAGS) $(RAYLIB_ARCH) $(HEADLESS_DEFS) $(SIM_SRCS) $(HEADLESS_SRCS) $(FC_C_OBJS) -o $@ $(FC_LDFLAGS)
+$(HEADLESS_TARGET): $(SIM_SRCS) $(FC_C_OBJS) $(HEADERS) | $(EPHEMERIS)
+	$(CXX) $(CXXFLAGS) $(RAYLIB_ARCH) $(HEADLESS_DEFS) $(SIM_SRCS) $(FC_C_OBJS) -o $@ $(FC_LDFLAGS)
 
-run-headless: headless
+run-headless: headless $(EXAMPLE_LIB)
 	./$(HEADLESS_TARGET)
 
 shaders-bgfx: $(SHADER_BINS)
@@ -180,3 +182,7 @@ clean:
 	$(RM) $(FC_C_OBJS) $(FC_PIC_OBJS)
 
 .PHONY: fc-lib run run-bgfx bgfx headless run-headless shaders-bgfx bgfx-deps clean
+# plain `make` builds the program and its flight controller
+all: $(TARGET) $(EXAMPLE_LIB)
+.DEFAULT_GOAL := all
+.PHONY: all
