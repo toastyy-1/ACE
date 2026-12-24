@@ -98,39 +98,42 @@ struct Geometry {
 
 // trapezoidal fins evenly spaced around a stage
 struct FinSet {
-    int count = 0;
-    double root_chord = 0; // m
-    double tip_chord = 0;  // m
-    double span = 0;       // m
-    double sweep = 0;      // m
-    double thickness = 0;  // m
-    double distance = 0;   // m
-    double cant = 0;       //rad
-    double mass = 0;       // set, kg
+    int N = 0;                // number of fins
+    double c_r = 0;           // root chord (m)
+    double c_t = 0;           // tip chord (m)
+    double s = 0;             // span of one fin (m)
+    double x_t = 0;           // sweep length (m)
+    double t = 0;             // thickness (m)
+    double x_f = 0;           // root leading edge from the stage tip (m)
+    double m = 0;             // mass (kg)
+    double delta_0 = 0;       // cant angle (rad)
+    double delta_max = 0;     // max deflection (rad)
+    double delta_dot_max = 0; // max deflection rate (rad/s)
+    std::array<double, FC_MAX_FINS> delta{}; // current deflection of each fin (rad)
 
-    double area() const { return 0.5 * (root_chord + tip_chord) * span; }
+    // planform area of one fin
+    double S() const { return 0.5 * (c_r + c_t) * s; }
 
     // mean aerodynamic chord
-    double mac() const {
-        double c = root_chord + tip_chord;
-        return (2.0 / 3.0) * (c - root_chord * tip_chord / c);
-    }
+    double c_bar() const { return (2.0 / 3.0) * (c_r + c_t - c_r * c_t / (c_r + c_t)); }
 
-    double y_mac() const { return (span / 3.0) * (root_chord + 2.0 * tip_chord) / (root_chord + tip_chord); }
+    // spanwise position of the mean aerodynamic chord
+    double y_bar() const { return (s / 3.0) * (c_r + 2.0 * c_t) / (c_r + c_t); }
 
-    double chord_point(double fraction) const { return distance + sweep * y_mac() / span + fraction * mac(); }
+    // distance from the stage's tip to a fraction of the mean aerodynamic chord
+    double chord_point(double fraction) const { return x_f + x_t * y_bar() / s + fraction * c_bar(); }
 
     double span_variance() const {
-        double c = root_chord + tip_chord;
-        return span * span * (root_chord * root_chord + 4.0 * root_chord * tip_chord + tip_chord * tip_chord) / (18.0 * c * c);
+        double c = c_r + c_t;
+        return s * s * (c_r * c_r + 4.0 * c_r * c_t + c_t * c_t) / (18.0 * c * c);
     }
 
     double axial_inertia(double R) const {
-        double y = R + y_mac();
+        double y = R + y_bar();
         return y * y + span_variance();
     }
 
-    double transverse_inertia(double R) const { return 0.5 * axial_inertia(R) + mac() * mac() / 12.0; }
+    double transverse_inertia(double R) const { return 0.5 * axial_inertia(R) + c_bar() * c_bar() / 12.0; }
 };
 
 // rocket state
@@ -182,9 +185,9 @@ struct Stage {
 
     // CoM from the tip with full tanks and the fins on
     double full_CoM() const {
-        if (fins.mass <= 0) return CoM_dist;
+        if (fins.m <= 0) return CoM_dist;
         double m = m_dry + m_fuel_full;
-        return (m * CoM_dist + fins.mass * fins.chord_point(0.5)) / (m + fins.mass);
+        return (m * CoM_dist + fins.m * fins.chord_point(0.5)) / (m + fins.m);
     }
 };
 
@@ -264,6 +267,7 @@ class Rocket {
     void command_final_burn_fraction(double fraction); 
     bool advance_stage();
     void set_engine_orientation(Quat orientation);
+    void set_fin_deflection(const double* delta_cmd);
     void rcs_on() { rcs_active = true; } // enable or disable rcs orientation correction
     void rcs_off() { rcs_active = false; }
     void activate_detonation() { exploded = true; }

@@ -45,10 +45,26 @@ typedef struct fc_quat { double w, x, y, z; } fc_quat;
 #define FC_J2                  1.08262668355e-3
 #define FC_DEG_TO_RAD          0.017453292519943295769
 #define FC_RAD_TO_DEG          57.295779513082320876
+#define FC_MAX_FINS            8
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////
 // VEHICLE DESCRIPTION
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+/**
+ * fin i sits at an angle of 2*pi*i/N from body +x toward body +y
+ */
+typedef struct fc_fins {
+    int N;                          /* number of fin */
+    double c_r;                     /* root chord (m) */
+    double c_t;                     /* tip chord (m) */
+    double s;                       /* span (m) */
+    double x_t;                     /* sweep length (m) */
+    double x_f;                     /* root leading edge from the stage leading edge (m) */
+    double delta_0;                 /* fixed cant angle (rad) */
+    double delta_max;               /* max deflection (rad) */
+    double delta_dot_max;           /* max deflection rate (rad/s) */
+} fc_fins;
 
 /**
  * stage spec set by the configuration file (sim.yaml). this is the starting state of the rocket and
@@ -68,6 +84,7 @@ typedef struct fc_stage {
     double engine_distance;         /* engine gimbal point from the leading edge (m) */
     double engine_gimbal_range_deg; /* max nozzle deflection off the body axis (degrees) */
     fc_vec3 rcs_max_moment;         /* per axis rcs torque authority (N-m), zero if no rcs */
+    fc_fins fins;
 } fc_stage;
 
 /**
@@ -150,8 +167,9 @@ int fc_debug_get_rocket(const char* name, fc_debug_rocket* out);
  *   3 - light
  *   4 - launch_abort
  *   5 - gimbal
- *   6 - debug_rcs_on / debug_rcs_moment
- *   7 - debug_apply_force
+ *   6 - fin_delta
+ *   7 - debug_rcs_on / debug_rcs_moment
+ *   8 - debug_apply_force
  *
  * light, cutoff, separate and launch_abort are one shot active, and are cleared before every fc_update
  * everything else keeps whatever value you last wrote until you change it
@@ -175,6 +193,13 @@ typedef struct fc_commands {
      * aft. any deflection past the stage's engine_gimbal_range_deg is clamped by the sim
      */
     fc_quat gimbal;
+
+    /**
+     * deflection of each fin on the active stage (rad). the same positive angle on
+     * every fin rolls the rocket about body +z. the sim clamps these to delta_max and moves the fins at
+     * delta_dot_max
+     */
+    double fin_delta[FC_MAX_FINS];
 
     /**
      * @warning debug feature

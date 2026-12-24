@@ -22,8 +22,8 @@ RocketFrame makeRocketFrame(const RocketSnapshot& st, const ViewSpace& view, flo
                                   : s.geometry.shape == Shape::Sphere ? HullSection::Sphere
                                                                       : HullSection::Cylinder;
         f.dims.sections.push_back({ k, s.geometry.radius, s.length,
-                                    { s.fins.count, s.fins.root_chord, s.fins.tip_chord, s.fins.span, s.fins.sweep,
-                                      s.fins.thickness, s.fins.distance, s.fins.cant } });
+                                    { s.fins.N, s.fins.c_r, s.fins.c_t, s.fins.s, s.fins.x_t,
+                                      s.fins.t, s.fins.x_f, s.fins.delta_0 } });
     }
 
     f.hull = rmath::mul(rmath::translate(view.at(st.r)),

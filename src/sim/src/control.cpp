@@ -27,7 +27,7 @@ void Rocket::update_flight_controller(double current_time) {
         for (const Stage& s : props.stages) {
             fc_stage fs{};
             fs.id                      = static_cast<int>(s.id);
-            fs.m_dry                   = s.m_dry + s.fins.mass;
+            fs.m_dry                   = s.m_dry + s.fins.m;
             fs.m_fuel                  = s.m_fuel_full;
             fs.isp                     = s.exhaust_velocity() / consts::g0;
             fs.isp_sea_level           = 0.0;
@@ -39,6 +39,15 @@ void Rocket::update_flight_controller(double current_time) {
             fs.engine_distance         = s.engine_distance;
             fs.engine_gimbal_range_deg = s.engine_gimball_range;
             fs.rcs_max_moment          = s.rcs_max_capable_moment;
+            fs.fins.N                  = s.fins.N;
+            fs.fins.c_r                = s.fins.c_r;
+            fs.fins.c_t                = s.fins.c_t;
+            fs.fins.s                  = s.fins.s;
+            fs.fins.x_t                = s.fins.x_t;
+            fs.fins.x_f                = s.fins.x_f;
+            fs.fins.delta_0            = s.fins.delta_0;
+            fs.fins.delta_max          = s.fins.delta_max;
+            fs.fins.delta_dot_max      = s.fins.delta_dot_max;
             fc_stages.push_back(fs);
         }
 
@@ -98,6 +107,7 @@ void Rocket::apply_fc_commands() {
     if (fc_cmd.launch_abort) activate_detonation();
 
     set_engine_orientation(fc_cmd.gimbal);
+    set_fin_deflection(fc_cmd.fin_delta);
 
     if (fc_cmd.debug_rcs_on) {
         rcs_on();
@@ -220,4 +230,18 @@ void Rocket::set_engine_orientation(Quat orientation) {
     double half_max = max_angle / 2.0;
     double s = std::sin(half_max) / sin_half;
     q_engine = {std::cos(half_max), orientation.x * s, orientation.y * s, orientation.z * s};
+}
+
+/**
+ * turns the active stage fins toward the commanded deflections
+ * @param delta_cmd commanded deflection of each fin (rad)
+ */
+void Rocket::set_fin_deflection(const double* delta_cmd) {
+    FinSet& f = active_stage().fins;
+    double max_step = f.delta_dot_max * consts::TIME_STEP;
+
+    for (int i = 0; i < f.N; i++) {
+        double target = std::clamp(delta_cmd[i], -f.delta_max, f.delta_max);
+        f.delta[i] += std::clamp(target - f.delta[i], -max_step, max_step);
+    }
 }

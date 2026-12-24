@@ -3,6 +3,7 @@
 
 #include "sim/inc/config.hpp"
 #include "fkYAML/node.hpp"
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -136,23 +137,25 @@ static FinSet read_fins(const fkyaml::node& st, const Stage& s, const std::strin
     const fkyaml::node& n = st.at("fins");
 
     FinSet f;
-    f.count      = value_or(n, "count", 0);
-    f.root_chord = value_or(n, "root_chord", 0.0);
-    f.tip_chord  = value_or(n, "tip_chord", 0.0);
-    f.span       = value_or(n, "span", 0.0);
-    f.sweep      = value_or(n, "sweep", f.root_chord - f.tip_chord);
-    f.thickness  = value_or(n, "thickness", 0.0);
-    f.distance   = value_or(n, "distance", s.tip_to_end_length - f.root_chord);
-    f.cant       = value_or(n, "cant_deg", 0.0) * consts::DEG_TO_RAD;
-    f.mass       = value_or(n, "mass", 0.0);
+    f.N             = value_or(n, "count", 0);
+    f.c_r           = value_or(n, "root_chord", 0.0);
+    f.c_t           = value_or(n, "tip_chord", 0.0);
+    f.s             = value_or(n, "span", 0.0);
+    f.x_t           = value_or(n, "sweep", f.c_r - f.c_t);
+    f.t             = value_or(n, "thickness", 0.0);
+    f.x_f           = value_or(n, "distance", s.tip_to_end_length - f.c_r);
+    f.m             = value_or(n, "mass", 0.0);
+    f.delta_0       = value_or(n, "cant_deg", 0.0) * consts::DEG_TO_RAD;
+    f.delta_max     = value_or(n, "max_deflection_deg", 0.0) * consts::DEG_TO_RAD;
+    f.delta_dot_max = value_or(n, "max_deflection_rate_deg_s", INFINITY) * consts::DEG_TO_RAD;
 
     if (s.geometry.shape != Shape::Cylinder) {
         std::cerr << "config error: " << where << " fins only work on a cylinder stage, ignoring\n";
         return {};
     }
-    if (f.count < 3 || f.root_chord <= 0 || f.span <= 0 || f.tip_chord < 0 || f.thickness < 0 || f.mass < 0) {
-        std::cerr << "config error: " << where << " fins need count >= 3, root_chord and span > 0, "
-                  << "and tip_chord, thickness, and mass can't be negative, ignoring\n";
+    if (f.N < 3 || f.N > FC_MAX_FINS || f.c_r <= 0 || f.s <= 0 || f.c_t < 0 || f.t < 0 || f.m < 0 || f.delta_max < 0 || f.delta_dot_max < 0) {
+        std::cerr << "config error: " << where << " fins need count from 3 to " << FC_MAX_FINS << ", root_chord and span > 0, "
+                  << "and tip_chord, thickness, mass, and the deflection limits can't be negative, ignoring\n";
         return {};
     }
     return f;

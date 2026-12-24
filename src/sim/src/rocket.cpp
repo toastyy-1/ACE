@@ -472,9 +472,9 @@ void Rocket::update_mass() {
         M_f += st.m_fuel;
         m_cm += st.m_dry * (base + st.tip_to_end_length - st.dry_CoM())
               + st.m_fuel * (base + st.tip_to_end_length - st.fuel_CoM());
-        if (st.fins.mass > 0) {
-            M += st.fins.mass;
-            m_cm += st.fins.mass * (base + st.tip_to_end_length - st.fins.chord_point(0.5));
+        if (st.fins.m > 0) {
+            M += st.fins.m;
+            m_cm += st.fins.m * (base + st.tip_to_end_length - st.fins.chord_point(0.5));
         }
         base += st.tip_to_end_length;
     }
@@ -501,10 +501,10 @@ void Rocket::update_mass() {
         I_trans += st.m_dry * (g.transverse_inertia(L) + d_dry * d_dry);
         I_trans += st.m_fuel * (g.transverse_inertia(L_f) + d_fuel * d_fuel);
         I_axial += (st.m_dry + st.m_fuel) * g.axial_inertia();
-        if (st.fins.mass > 0) {
+        if (st.fins.m > 0) {
             double d_fins = (base + L - st.fins.chord_point(0.5)) - z_cm;
-            I_trans += st.fins.mass * (st.fins.transverse_inertia(g.radius) + d_fins * d_fins);
-            I_axial += st.fins.mass * st.fins.axial_inertia(g.radius);
+            I_trans += st.fins.m * (st.fins.transverse_inertia(g.radius) + d_fins * d_fins);
+            I_axial += st.fins.m * st.fins.axial_inertia(g.radius);
         }
         base += L;
     }

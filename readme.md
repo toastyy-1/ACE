@@ -153,6 +153,8 @@ The number of stage entries defines the number of stages. Every stage you define
 | `distance` | m | 
 | `cant_deg` | deg |
 | `mass` | kg | 
+| `max_deflection_deg` | deg |
+| `max_deflection_rate_deg_s` | deg/ |
 
 #### Thrust curves
 
@@ -273,13 +275,14 @@ cmd->cutoff_fraction = f;        // optional: burn f of this step first, then cu
 cmd->separate = 1;
 cmd->launch_abort = 1;
 cmd->gimbal = q;                 // nozzle in body frame
+cmd->fin_delta[i] = delta;       // deflection of fin i on the active stage (rad)
 cmd->debug_rcs_on = 1;
 cmd->debug_rcs_moment = m;
 ```
 
 You can also ask which stage is active with `int stage = fc_active_stage();`.
 
-The sim applies the commands after `fc_update` returns, in a fixed order (cutoff, separate, light, launch_abort, gimbal, RCS). `light`, `cutoff`, `separate` and `launch_abort` are one shot and cleared before every step. Gimbal and RCS keep whatever you last wrote.
+The sim applies the commands after `fc_update` returns, in a fixed order (cutoff, separate, light, launch_abort, gimbal, fins, RCS). `light`, `cutoff`, `separate` and `launch_abort` are one shot and cleared before every step. Gimbal, fins, and RCS keep whatever you last wrote.
 
 ### Frames
 

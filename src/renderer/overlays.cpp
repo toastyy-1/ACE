@@ -146,7 +146,7 @@ void Overlays::DrawForces(const Scene& s) {
 
     // The hull around the centre of mass (km).
     double wide = r.radius;
-    for (const StageShape& st : r.stack) wide = std::max(wide, st.geometry.radius + st.fins.span);
+    for (const StageShape& st : r.stack) wide = std::max(wide, st.geometry.radius + st.fins.s);
     const float half = (float)(wide * consts::M_TO_KM);
     const float fore = (float)((r.cm_dist + r.nose_length) * consts::M_TO_KM);
     const float aft  = (float)((r.length - r.cm_dist) * consts::M_TO_KM);
