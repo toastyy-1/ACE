@@ -6,11 +6,13 @@
 #include <vector>
 #include "sim/inc/rocket.hpp"
 
+std::string find_setup(const std::string& setup);
+
 struct RocketEntry {
     std::string name;
     bool track_data = false; // export this rocket's flight data to data/<name>.csv
     double export_interval = 0.0; // sim seconds between exported rows (0 = every step)
-    std::string fc; // folder in config/controllers/ or a path to a .so, empty for no controller
+    std::string fc; // folder in the setup's controllers/ or a path to a .so, empty for no controller
     double origin_lat = 0.0, origin_lon = 0.0;
     bool start_in_orbit = false; // start from orbit instead of origin_lat/origin_lon
     OrbitElements orbit;

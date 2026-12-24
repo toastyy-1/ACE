@@ -9,8 +9,8 @@
  *
  * this is the only header a flight controller needs to include.
  * 
- * put your code in config/controllers/<name>/ and set `fc: <name>` in config/rocket.yaml,
- * `make` builds every folder in there
+ * put your code in config/<setup>/controllers/<name>/ and set `fc: <name>` in config/<setup>/rocket.yaml,
+ * `make SETUP=<setup>` builds every folder in there
  *
  * the sim calls fc_update once per time step. it hands you the sensors and you fill in the
  * fc_commands struct, which the sim applies after fc_update returns in a fixed order (see below)

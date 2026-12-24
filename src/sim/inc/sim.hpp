@@ -4,6 +4,7 @@
 #pragma once
 #include <atomic>
 #include <functional>
+#include <string>
 #include <vector>
 #include "types.hpp"
 #include "sim/inc/rocket.hpp"
@@ -20,13 +21,14 @@ namespace sim {
     class Sim {
     public:
 
-        Sim();
+        explicit Sim(const std::string& setup_dir);
         ~Sim();
         void Run(const Hooks& hooks = {});
         void Stop() { running.store(false); }
         bool is_running() const { return running.load(); }
 
     private:
+        std::string setup_dir; // folder with the yaml files
         double t = 0;
         double max_time = 0; // set by config
         bool moon_gravity = false; // set by config

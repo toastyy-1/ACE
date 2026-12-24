@@ -34,7 +34,7 @@ struct Api {
 };
 
 
-Api load(const std::string& fc);
+Api load(const std::string& fc, const std::string& setup_dir);
 
 struct StateDeleter {
     void (*free)(fc_state*) = nullptr;

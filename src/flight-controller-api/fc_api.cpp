@@ -29,10 +29,12 @@ void set_rockets(const std::vector<Rocket>* rockets) {
     g_rockets = rockets;
 }
 
-Api load(const std::string& fc) {
+Api load(const std::string& fc, const std::string& setup_dir) {
     Api api;
     if (fc.empty()) return api;
-    std::string path = fc.find('/') == std::string::npos ? "build/controllers/" + fc + ".so" : fc;
+    const bool is_path = fc.find('/') != std::string::npos;
+    const std::string setup = std::filesystem::path(setup_dir).filename().string();
+    const std::string path = is_path ? fc : "build/controllers/" + setup + "/" + fc + ".so";
 #ifdef _WIN32
     // shortcut: no LoadLibrary path, add one if per rocket fcs are needed on windows
     std::cerr << "fc error: can't load '" << path << "', per rocket flight controllers need linux or mac\n";
@@ -48,6 +50,7 @@ Api load(const std::string& fc) {
     if (!lib || !api.init || !api.update || !api.free) {
         const char* err = dlerror();
         std::cerr << "fc error: can't load '" << path << "': " << (err ? err : "missing fc_init/fc_update/fc_free") << "\n";
+        if (!is_path) std::cerr << "build it with `make controllers SETUP=" << setup << "`\n";
         std::exit(1);
     }
 #endif

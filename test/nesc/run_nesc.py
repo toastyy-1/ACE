@@ -223,7 +223,7 @@ def plot_quantity(ax_val, ax_diff, label, grid, ours, nesc_runs, stack):
 def compare(case_dir, plot):
     # runs one case, prints its comparison, returns the groups that failed
     print(f"\n== {case_dir.name}", flush=True)
-    subprocess.run([str(BINARY)], cwd=case_dir, check=True, stdout=subprocess.DEVNULL)
+    subprocess.run([str(BINARY), "./config"], cwd=case_dir, check=True, stdout=subprocess.DEVNULL)
 
     ours = read_csv(sorted((case_dir / "data").glob("*.csv"))[0])
     if case_dir.parent.name == "orbit":

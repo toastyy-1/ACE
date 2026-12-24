@@ -17,7 +17,7 @@ namespace renderer {
 // touches the sim itself.
 class Renderer {
 public:
-    Renderer(RenderBackend& backend, SimBridge& bridge);
+    Renderer(RenderBackend& backend, SimBridge& bridge, const std::string& setup_dir);
     ~Renderer();
 
     void Run();   // until the window closes

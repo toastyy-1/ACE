@@ -3,11 +3,33 @@
 
 #include "sim/inc/config.hpp"
 #include "fkYAML/node.hpp"
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <sstream>
 #include <stdexcept>
+
+/**
+ * @brief finds the folder a setup's yaml files are in, exits if there isn't one
+ * @param setup folder name in config/, or a path to a folder
+ * @return the setup's folder, without a trailing slash
+ */
+std::string find_setup(const std::string& setup) {
+    namespace fs = std::filesystem;
+    fs::path dir = setup.find('/') == std::string::npos ? fs::path("config") / setup : fs::path(setup);
+    dir = dir.lexically_normal();
+    if (!dir.has_filename()) dir = dir.parent_path();
+    if (fs::exists(dir / "rocket.yaml")) return dir.string();
+
+    std::cerr << "config error: no rocket.yaml in '" << dir.string() << "'. setups in config/:";
+    std::error_code ec;
+    for (const auto& e : fs::directory_iterator("config", ec)) {
+        if (fs::exists(e.path() / "rocket.yaml", ec)) std::cerr << " " << e.path().filename().string();
+    }
+    std::cerr << "\n";
+    std::exit(1);
+}
 
 // @todo add doc
 /**

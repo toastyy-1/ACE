@@ -15,24 +15,27 @@ COMMON_SRCS := $(SIM_SRCS) $(wildcard src/renderer/*.cpp)
 rwildcard = $(foreach d,$(wildcard $(1:=/*)),$(call rwildcard,$d,$2) $(filter $(subst *,%,$2),$d))
 HEADERS   := $(call rwildcard,src,*.hpp *.h)
 
+# --- setup, a folder in config/ (`make run SETUP=my_setup`) ---
+SETUP ?= example
+
 # --- flight controllers ---
-# every folder in config/controllers/ is built into build/controllers/<folder>.so
-FC_DIR   := config/controllers
+# every folder in the setup's controllers/ is built into build/controllers/<setup>/<folder>.so
+FC_DIR   := config/$(SETUP)/controllers
+FC_BUILD := build/controllers/$(SETUP)
 FC_NAMES := $(notdir $(patsubst %/,%,$(wildcard $(FC_DIR)/*/)))
-FC_LIBS  := $(FC_NAMES:%=build/controllers/%.so)
+FC_LIBS  := $(FC_NAMES:%=$(FC_BUILD)/%.so)
 
 define FC_RULES
-$(1)_OBJS := $$(patsubst $(FC_DIR)/%,build/controllers/%.o,$$(call rwildcard,$(FC_DIR)/$(1),*.c *.cpp))
-FC_OBJS   += $$($(1)_OBJS)
+$(1)_OBJS := $$(patsubst $(FC_DIR)/%,$(FC_BUILD)/%.o,$$(call rwildcard,$(FC_DIR)/$(1),*.c *.cpp))
 
-build/controllers/$(1).so: $$($(1)_OBJS)
+$(FC_BUILD)/$(1).so: $$($(1)_OBJS)
 	$$(CXX) $$(CXXFLAGS) -shared $$(FC_LIB_LDFLAGS) $$^ -o $$@
 
-build/controllers/$(1)/%.c.o: $(FC_DIR)/$(1)/%.c
+$(FC_BUILD)/$(1)/%.c.o: $(FC_DIR)/$(1)/%.c
 	@mkdir -p $$(@D)
 	$$(CC) $$(CFLAGS) -fPIC -MMD -MP -I$(FC_DIR)/$(1) -c $$< -o $$@
 
-build/controllers/$(1)/%.cpp.o: $(FC_DIR)/$(1)/%.cpp
+$(FC_BUILD)/$(1)/%.cpp.o: $(FC_DIR)/$(1)/%.cpp
 	@mkdir -p $$(@D)
 	$$(CXX) $$(CXXFLAGS) -fPIC -MMD -MP -I$(FC_DIR)/$(1) -c $$< -o $$@
 
@@ -118,7 +121,7 @@ $(TARGET): $(COMMON_SRCS) $(RAYLIB_SRCS) $(HEADERS) | $(EPHEMERIS)
 	$(CXX) $(CXXFLAGS) $(RAYLIB_ARCH) $(COMMON_SRCS) $(RAYLIB_SRCS) -o $@ $(LDLIBS) $(FC_LDFLAGS)
 
 run: $(TARGET) $(FC_LIBS)
-	./$(TARGET)
+	./$(TARGET) $(SETUP)
 
 # ---------------------------------------------------------------------------
 # bgfx
@@ -133,7 +136,7 @@ $(BGFX_TARGET): $(COMMON_SRCS) $(BGFX_SRCS) $(HEADERS) shaders-bgfx | $(EPHEMERI
 	    $(COMMON_SRCS) $(BGFX_SRCS) -o $@ $(BGFX_LIBS) $(BGFX_SYSLIBS) $(FC_LDFLAGS)
 
 run-bgfx: bgfx $(FC_LIBS)
-	./$(BGFX_TARGET)
+	./$(BGFX_TARGET) $(SETUP)
 
 # ---------------------------------------------------------------------------
 # headless
@@ -144,7 +147,7 @@ $(HEADLESS_TARGET): $(SIM_SRCS) $(HEADERS) | $(EPHEMERIS)
 	$(CXX) $(CXXFLAGS) $(RAYLIB_ARCH) $(HEADLESS_DEFS) $(SIM_SRCS) -o $@ $(FC_LDFLAGS)
 
 run-headless: headless $(FC_LIBS)
-	./$(HEADLESS_TARGET)
+	./$(HEADLESS_TARGET) $(SETUP)
 
 shaders-bgfx: $(SHADER_BINS)
 
@@ -173,10 +176,10 @@ $(EPHEMERIS):
 
 clean:
 	$(RM) $(TARGET) $(BGFX_TARGET) $(HEADLESS_TARGET)
-	$(RM) $(FC_LIBS) $(FC_OBJS) $(FC_OBJS:.o=.d) $(NESC_FC)
+	$(RM) $(call rwildcard,build/controllers,*.so *.o *.d) $(NESC_FC)
 
 .PHONY: controllers nesc run run-bgfx bgfx headless run-headless shaders-bgfx bgfx-deps clean
-# plain `make` builds the program and every flight controller
+# plain `make` builds the program and the setup's flight controllers
 all: $(TARGET) $(FC_LIBS)
 .DEFAULT_GOAL := all
 .PHONY: all

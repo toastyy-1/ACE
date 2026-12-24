@@ -15,14 +15,15 @@
 namespace sim {
 
     /**
-     * @brief initial constsructor for the sim, starts time at 0 and reads config/sim.yaml
+     * @brief initial constsructor for the sim, starts time at 0 and reads the setup's sim.yaml
      * (before the renderer exists, so it sees the configured earth)
+     * @param setup_dir folder with the setup's yaml files
      */
-    Sim::Sim() {
+    Sim::Sim(const std::string& setup_dir) : setup_dir(setup_dir) {
         t = 0.0; // start at time 0
 
         // load config file stuff into the sim class and apply relevant constants
-        SimConfig config = load_sim_config("config/sim.yaml");
+        SimConfig config = load_sim_config(setup_dir + "/sim.yaml");
         consts::TIME_STEP = config.time_step;
         consts::STEP_DELAY = config.step_delay;
         consts::DOP853 = config.dop853;
@@ -62,12 +63,12 @@ namespace sim {
         ///////////////////////////////////////////////////////////////////////////////////////////////
         // rocket placement process                                                                  //
         ///////////////////////////////////////////////////////////////////////////////////////////////
-        ImuConfig imu = load_imu_config("config/imu.yaml");
-        for (const RocketEntry& rocket : load_rocket_config("config/rocket.yaml")) {
+        ImuConfig imu = load_imu_config(setup_dir + "/imu.yaml");
+        for (const RocketEntry& rocket : load_rocket_config(setup_dir + "/rocket.yaml")) {
             rocket_list.emplace_back(rocket.name, rocket.origin_lat, rocket.origin_lon, rocket.target_lat, rocket.target_lon,
                                      rocket.props, rocket.track_data, rocket.export_interval,
                                      rocket.start_in_orbit, rocket.orbit, rocket.start_in_eci, rocket.eci_position, rocket.eci_velocity, rocket.attitude, rocket.body_rates, moon_gravity, sun_gravity, drag, &ephem, imu);
-            rocket_list.back().set_flight_controller(fc_sim_connector::load(rocket.fc));
+            rocket_list.back().set_flight_controller(fc_sim_connector::load(rocket.fc, setup_dir));
         }
 
         fc_sim_connector::set_rockets(&rocket_list);

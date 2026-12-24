@@ -67,13 +67,25 @@ The smoke and the falling spent stages are only drawn, the sim does not simulate
 
 ## 4. Configuring the environment (`config/`)
 
-Everything you bring to the sim goes in `config/`. 
+Each folder in `config/` is a setup, with everything one simulation needs:
 
-- `config/sim.yaml`: sim settings (time step and such)
-- `config/rocket.yaml`: every rocket, its geometry, launch site/target, and stages
-- `config/imu.yaml`: error model of the INS sensors the FC reads
-- `config/controllers/<name>/`: flight controllers
-- `config/thrust_curves/`: thrust curve CSVs
+```
+config/
+  example/
+  my_setup/
+    sim.yaml           # sim settings (time step and such)
+    rocket.yaml        # every rocket, its geometry, launch site/target, and stages
+    imu.yaml           # error model of the INS sensors the FC reads
+    controllers/       # flight controllers, one folder each
+    thrust_curves/     # thrust curve CSVs
+```
+
+I suggest copying the example and just changing its parameters for the .yaml files, as the yamls have comments to help guide your way through configuring the program.
+
+```sh
+cp -r config/example config/my_setup
+make run SETUP=my_setup
+```
 
 ### `sim.yaml`
 
@@ -98,7 +110,7 @@ Everything you bring to the sim goes in `config/`.
 | key | default | meaning |
 | --- | --- | --- |
 | `name` | `rocket_<index>` | identifier, also names the exported data file |
-| `fc` | — | folder name in `config/controllers/`, or a path to a `.so`. Omit to fly without a controller |
+| `fc` | — | folder name in the setup's `controllers/`, or a path to a `.so`. Omit to fly without a controller |
 | `track_data` | `false` | write this rocket's flight data to `data/<name>.csv` |
 | `export_interval` | `0.0` | sim seconds between exported rows (`0` = every step) |
 | `origin_lat` / `origin_lon` | `0.0` | launch site, degrees |
@@ -157,7 +169,7 @@ time_s,thrust_N
 61.416,0.0
 ```
 
-The rocket loads each curve into its stage as a `ThrustCurve`, with separate `time` and `thrust` arrays. Csv files under `config/` are tracked by git (except in your own `config/controllers/` folders), everything else ending in `.csv` is ignored.
+The rocket loads each curve into its stage as a `ThrustCurve`, with separate `time` and `thrust` arrays. Paths are relative to the setup's folder.
 
 Adding more vehicles is just another list entry as shown:
 
@@ -171,7 +183,7 @@ rockets:
     stage:
       - id: 1
         dry_mass: 2292.0
-        thrust_curve: thrust_curves/my_rocket/stage1.csv
+        thrust_curve: thrust_curves/stage1.csv
         # ...
 
   - origin_lat: 45.0
@@ -210,8 +222,8 @@ rockets:
 
 ** **DISCLAIMER**: Ideally you remove your other dependencies and just focus on flight controller math/logic for testing with this program. Including other dependencies (such as embedded firmware libraries) is not suggested or supported and may cause unwanted behavior. 
 
-1. Put your code in its own folder, `config/controllers/my_fc/`.
-2. Point a rocket at it in `config/rocket.yaml`:
+1. Put your code in its own folder, `config/my_setup/controllers/my_fc/`.
+2. Point a rocket at it in `config/my_setup/rocket.yaml`:
 
 ```yaml
 rockets:
@@ -221,16 +233,14 @@ rockets:
     fc: other_fc # every rocket can have a different one
 ```
 
-3. `make run` (or `make run-bgfx` / `make run-headless`).
+3. `make run SETUP=my_setup` (or `run-bgfx` / `run-headless`).
 
-`make` compiles every `.c` and `.cpp` file in each folder of `config/controllers/` into `build/controllers/<name>.so`, which the sim loads at startup. To only rebuild controllers use `make controllers`. Loading controllers needs Linux or Mac.
-
-Git ignores everything in `config/controllers/` except `sub-o-example` (my own epic controller), so your code stays out of this repo.
+`make` compiles every `.c` and `.cpp` file in each folder of the setup's `controllers/` into `build/controllers/<setup>/<name>.so`, which the sim loads at startup. To only rebuild controllers use `make controllers SETUP=my_setup`. Loading controllers needs Linux or Mac.
 
 Rules you should probably follow:
 
 - Your code must define exactly three things: `fc_init`, `fc_update`, `fc_free`.
-- C and C++ both work and can be mixed. Your folder is on the include path, so `#include "inc/my_header.h"` finds `config/controllers/my_fc/inc/my_header.h`.
+- C and C++ both work and can be mixed. Your folder is on the include path, so `#include "inc/my_header.h"` finds `controllers/my_fc/inc/my_header.h`.
 - `fc_api.h` is the only header you need. It works from both C and C++ and already carries the vector/quaternion helpers, gravity model, ECI/ECEF conversions, and stage math (`fc_stage_burn_time`, `fc_stage_delta_v`, …). ((please read the API file completely)). You are welcome to interface your own math for internal flight controller operations, but when interfacing with the API it easier to use the API's helpers.
 
 ### The three entry points
@@ -314,7 +324,7 @@ void fc_update(fc_state* s, const fc_sensors* sen, fc_commands* cmd) {
 void fc_free(fc_state* s) { free(s); }
 ```
 
-Save it as `config/controllers/my_fc/my_fc.c`, set `fc: my_fc` and `make run`.
+Save it as `config/my_setup/controllers/my_fc/my_fc.c`, set `fc: my_fc` and `make run SETUP=my_setup`.
 
 ## AI Disclosure
 All of the simulation code was written and reviewed by humans. However, all renderer and related non-essential code had varying levels of assistance with LLM models. LLM Assistance was used in building configs for NASA NESC test cases, but all inputs and outputs were verified individually by a human.
