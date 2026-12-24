@@ -6,6 +6,13 @@
 namespace renderer {
 
 /**
+ * @brief drawn length of the engine bell, scaled from the active stage's radius
+ * @param st the rocket
+ * @return length from the gimbal pivot to the exit (m)
+ */
+double bellLength(const RocketSnapshot& st);
+
+/**
  * @brief places a rocket in the scene for a backend to draw
  * @param st the rocket (ECEF)
  * @param view scene frame

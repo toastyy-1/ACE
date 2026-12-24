@@ -1,5 +1,6 @@
 #include "overlays.hpp"
 #include "geometry.hpp"
+#include "rocket_frame.hpp"
 #include "text.hpp"
 #include <algorithm>
 #include <cmath>
@@ -189,7 +190,7 @@ void Overlays::DrawForces(const Scene& s) {
 
     // Thrust pushes on the nozzle, the ground on the base.
     const Vec3 push = rotate_by_quat(r.q_rocket, rotate_by_quat(r.q_engine, { 0, 0, 1 }));
-    const Vec3 exit = r.r + rotate_by_quat(r.q_rocket, { 0, 0, r.cm_dist - r.engine_dist }) - push * 1.5;
+    const Vec3 exit = r.r + rotate_by_quat(r.q_rocket, { 0, 0, r.cm_dist - r.engine_dist }) - push * bellLength(r);
     force(r.a_thrust, rmath::add(s.view.at(exit), ViewSpace::dir(push), -gap), true, kThrust, "THR");
     force(r.a_grav, low,  false, kGrav, "GRAV");
     force(r.a_drag, high, false, kDrag, "DRAG");

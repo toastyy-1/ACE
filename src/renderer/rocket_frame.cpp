@@ -4,6 +4,10 @@
 
 namespace renderer {
 
+double bellLength(const RocketSnapshot& st) {
+    return 3.0 * (st.stack.empty() ? st.radius : st.stack.front().geometry.radius);
+}
+
 RocketFrame makeRocketFrame(const RocketSnapshot& st, const ViewSpace& view, float thrust, double det_time, double now) {
     const Quat& qr = st.q_rocket;
     const Quat& qe = st.q_engine;
@@ -12,7 +16,7 @@ RocketFrame makeRocketFrame(const RocketSnapshot& st, const ViewSpace& view, flo
     const double pivot = st.cm_dist - st.engine_dist;   // gimbal point along the body from the CoM (m)
 
     RocketFrame f{};
-    f.dims = { st.length, st.cm_dist, st.radius, st.engine_dist, st.nose_length, {} };
+    f.dims = { st.length, st.cm_dist, st.radius, st.engine_dist, st.nose_length, bellLength(st), {} };
     for (const StageShape& s : st.stack) {
         const HullSection::Kind k = s.geometry.shape == Shape::Cone   ? HullSection::Cone
                                   : s.geometry.shape == Shape::Sphere ? HullSection::Sphere
@@ -38,7 +42,7 @@ RocketFrame makeRocketFrame(const RocketSnapshot& st, const ViewSpace& view, flo
     f.air     = (float)std::exp(-std::max(altitudeOf(st.r), 0.0) / 8000.0);
     f.heating = (float)std::clamp((f.air * air.dot(air) - 2.0e4) / 4.0e5, 0.0, 1.0);
     f.vel_dir = ViewSpace::dir(air);
-    f.nozzle  = view.at(st.r + nose * pivot - push * 1.5);
+    f.nozzle  = view.at(st.r + nose * pivot - push * f.dims.bell_length);
     f.exhaust_dir = ViewSpace::dir(-push);
     f.up      = ViewSpace::dir(st.r);
 

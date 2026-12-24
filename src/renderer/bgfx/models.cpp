@@ -131,9 +131,9 @@ RocketModel::HullBell RocketModel::buildHullBell(RenderBackend& b, const RocketD
     MeshHandle hullH = b.CreateMesh(hull);
 
     // Engine bell: open, fluted nozzle in the gimbal-pivot frame (throat at z=0,
-    // exit 1.6 m down). Throat narrow, flaring to a wide ridged exit. Dark, rough metal.
+    // exit bell_length down). Throat narrow, flaring to a wide ridged exit. Dark, rough metal.
     Mesh bell;
-    appendBell(bell, 0.0f, -1.6f, radius * 0.45f, radius * 1.25f, kSides, 20, 0.05f, kBell);
+    appendBell(bell, 0.0f, -(float)d.bell_length, radius * 0.45f, radius * 1.25f, kSides, 20, 0.05f, kBell);
     setMR(bell, 0, 0.55f, 0.55f);
     MeshHandle bellH = b.CreateMesh(bell);
 

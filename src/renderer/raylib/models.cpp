@@ -125,14 +125,14 @@ RocketModel::HullBell RocketModel::buildHullBell(RenderBackend& b, const RocketD
     MeshHandle hullH = b.CreateMesh(hull);
 
     // Engine bell in the gimbal-pivot frame: throat at z=0, flaring to the exit
-    // 1.5 m down (where the renderer puts the nozzle). Open at both ends.
+    // bell_length down. Open at both ends.
     Mesh bell;
     std::vector<RVec3> bp;
     const int BS = 4;
     const float rT = (float)stack.front().radius * 0.4f, rE = (float)stack.front().radius * 1.15f;
     for (int i = BS; i >= 0; --i) {   // exit -> throat, so z increases
         float u = (float)i / BS;
-        bp.push_back({ -1.5f * u, rT + (rE - rT) * powf(u, 1.5f), 0 });
+        bp.push_back({ -(float)d.bell_length * u, rT + (rE - rT) * powf(u, 1.5f), 0 });
     }
     geom::appendRevolve(bell, bp, kSides, kBell, /*capBase=*/false);
     MeshHandle bellH = b.CreateMesh(bell);
@@ -168,7 +168,7 @@ void RocketModel::drawThrustAxis(RenderBackend& b, const RocketFrame& f) const {
     // even at a degree or two where the bell itself barely moves.
     const RVec3  pivot = { f.bell.m[12], f.bell.m[13], f.bell.m[14] };
     const RVec3  aft   = unit({ -f.hull.m[8], -f.hull.m[9], -f.hull.m[10] });
-    const double len   = dims_.length * 0.6 + 1.5;   // metres, past the bell exit
+    const double len   = dims_.length * 0.6 + dims_.bell_length;   // metres, past the bell exit
 
     std::vector<LineVertex> v;
     const int dashes = 10;

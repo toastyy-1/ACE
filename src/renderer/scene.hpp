@@ -40,6 +40,7 @@ struct RocketDims {
     double radius;
     double engine_dist;
     double nose_length;
+    double bell_length;
     std::vector<HullSection> sections;   // active stage first, nosecone excluded
 };
 
