@@ -14,11 +14,13 @@ namespace renderer {
 
 struct FlightRecord;
 
-// A stage's fins (metres, radians).
+// The shape of a stage's fins (metres), all zero if it has none.
 struct FinShape {
-    int    count = 0;
-    double root_chord = 0, tip_chord = 0, span = 0, sweep = 0, thickness = 0;
-    double distance = 0, cant = 0;
+    double c_r = 0;   // root chord
+    double c_t = 0;   // tip chord
+    double s = 0;     // span
+    double x_t = 0;   // sweep length
+    double t = 0;     // thickness
     bool operator==(const FinShape&) const = default;
 };
 
@@ -44,6 +46,12 @@ struct RocketDims {
     std::vector<HullSection> sections;   // active stage first, nosecone excluded
 };
 
+// Where one fin is this frame.
+struct FinPose {
+    int   section;   // its stage in RocketDims::sections
+    RMat4 model;     // fin-local (see geom::buildFin) -> view
+};
+
 // Everything needed to draw the rocket for one frame. Transforms are already in
 // view space (the backend must not redo the ECI->view shift, or float jitter
 // returns). The backend owns the actual geometry/materials.
@@ -51,6 +59,7 @@ struct RocketFrame {
     RocketDims dims;        // current stack dimensions
     RMat4 hull;            // body-local -> view
     RMat4 bell;            // bell-local (gimballed about the engine pivot) -> view
+    std::vector<FinPose> fins;   // every fin on the stack, cant and deflection applied
     bool  has_engine;      // false = stage has no engine
     bool  firing;          // plume visible
     float thrust;          // [0,1] plume intensity

@@ -61,11 +61,11 @@ void RocketModel::Ensure(RenderBackend& b, const RocketDims& dims) {
 
     // Reuse a cached build for these dims if we've seen them, else build once.
     for (const HullBell& e : cache_) {
-        if (sameDims(e.dims, dims)) { hull_ = e.hull; bell_ = e.bell; dims_ = dims; return; }
+        if (sameDims(e.dims, dims)) { hull_ = e.hull; bell_ = e.bell; fins_ = e.fins; dims_ = dims; return; }
     }
     HullBell e = buildHullBell(b, dims);
     cache_.push_back(e);
-    hull_ = e.hull; bell_ = e.bell; dims_ = dims;
+    hull_ = e.hull; bell_ = e.bell; fins_ = e.fins; dims_ = dims;
 }
 
 RocketModel::HullBell RocketModel::buildHullBell(RenderBackend& b, const RocketDims& d) const {
@@ -100,15 +100,6 @@ RocketModel::HullBell RocketModel::buildHullBell(RenderBackend& b, const RocketD
     geom::appendFrustum(hull, tail_z, nose_base, radius, radius, kSides, kBody);
     setMR(hull, k, 0.12f, 0.30f);
 
-    // Fins.
-    k = hull.verts.size();
-    float top = nose_base;
-    for (size_t i = d.sections.size(); i-- > 0;) {
-        geom::appendFins(hull, d.sections[i].fins, top, (float)d.sections[i].radius, kBody);
-        top -= (float)d.sections[i].length;
-    }
-    setMR(hull, k, 0.12f, 0.30f);
-
     // Thin collar where the nose meets the body.
     k = hull.verts.size();
     geom::appendFrustum(hull, nose_base - radius * 0.18f, nose_base,
@@ -137,7 +128,15 @@ RocketModel::HullBell RocketModel::buildHullBell(RenderBackend& b, const RocketD
     setMR(bell, 0, 0.55f, 0.55f);
     MeshHandle bellH = b.CreateMesh(bell);
 
-    return { d, hullH, bellH };
+    std::vector<MeshHandle> fins;
+    for (const HullSection& s : d.sections) {
+        if (s.fins.s <= 0) { fins.push_back(0); continue; }
+        Mesh fin = geom::buildFin(s.fins, kBody);
+        setMR(fin, 0, 0.12f, 0.30f);
+        fins.push_back(b.CreateMesh(fin));
+    }
+
+    return { d, hullH, bellH, fins };
 }
 
 void RocketModel::Draw(RenderBackend& b, const RocketFrame& f) const {
@@ -151,6 +150,7 @@ void RocketModel::Draw(RenderBackend& b, const RocketFrame& f) const {
 
     Material body;  body.lit = true; body.cull = false;   // unculled: open collar + nozzle shapes
     b.DrawModel(hull_, hullM, body);
+    for (const FinPose& fin : f.fins) b.DrawModel(fins_[fin.section], fin.model, body);
     Material bell;  bell.lit = true; bell.cull = false;    // unculled: concave nozzle interior
     if (f.has_engine) b.DrawModel(bell_, f.bell, bell);   // engineless stage (e.g. nosecone): no bell
 
@@ -161,6 +161,7 @@ void RocketModel::Draw(RenderBackend& b, const RocketFrame& f) const {
     if (f.heating > 0.03f) {
         Material heat; heat.emissive = true; heat.depth_write = false;
         b.DrawModel(hull_, rmath::mul(hullM, rmath::scale(1.05f)), heat);
+        for (const FinPose& fin : f.fins) b.DrawModel(fins_[fin.section], rmath::mul(fin.model, rmath::scale(1.05f)), heat);
     }
 
     if (!f.firing) return;

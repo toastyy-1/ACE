@@ -20,8 +20,8 @@ void appendFrustum(Mesh& m, float z0, float z1, float r0, float r1,
 void appendTriangle(Mesh& m, const RVec3& a, const RVec3& b, const RVec3& c,
                     RColor col, bool doubleSided = false);
 
-// A stage's fins. `top` is the z of the stage's leading edge.
-void appendFins(Mesh& m, const FinShape& f, float top, float radius, RColor col);
+// One fin: the root chord runs along Z, centred on the origin, and the span along +X.
+Mesh buildFin(const FinShape& f, RColor col);
 
 // Surface of revolution around +Z. `profile` is an ordered list of points with
 // x = axial z (increasing) and y = radius; revolved into `sides` segments with

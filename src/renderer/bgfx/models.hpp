@@ -26,7 +26,7 @@ private:
     void drawDetonation(RenderBackend& b, const RocketFrame& f) const;
 
     // Build the hull + bell meshes for the given dimensions and return their handles.
-    struct HullBell { RocketDims dims; MeshHandle hull; MeshHandle bell; };
+    struct HullBell { RocketDims dims; MeshHandle hull; MeshHandle bell; std::vector<MeshHandle> fins; };
     HullBell buildHullBell(RenderBackend& b, const RocketDims& d) const;
 
     std::vector<HullBell> cache_;   // one entry per distinct stack dimension set
@@ -34,6 +34,7 @@ private:
     RocketDims dims_{};             // dims of the currently selected hull/bell
     MeshHandle hull_   = 0;         // currently selected (set by Ensure, read by Draw)
     MeshHandle bell_   = 0;
+    std::vector<MeshHandle> fins_;  // one fin per section, 0 if it has none
     MeshHandle cone_   = 0;         // unit cone, for the plume
     MeshHandle sphere_ = 0;         // unit sphere, for the nozzle glow
 };

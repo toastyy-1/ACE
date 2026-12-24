@@ -63,11 +63,11 @@ void RocketModel::Ensure(RenderBackend& b, const RocketDims& dims) {
     }
     if (hull_ != 0 && sameDims(dims_, dims)) { dims_ = dims; return; }
     for (const HullBell& e : cache_) {
-        if (sameDims(e.dims, dims)) { hull_ = e.hull; bell_ = e.bell; dims_ = dims; return; }
+        if (sameDims(e.dims, dims)) { hull_ = e.hull; bell_ = e.bell; fins_ = e.fins; dims_ = dims; return; }
     }
     HullBell e = buildHullBell(b, dims);
     cache_.push_back(e);
-    hull_ = e.hull; bell_ = e.bell; dims_ = dims;
+    hull_ = e.hull; bell_ = e.bell; fins_ = e.fins; dims_ = dims;
 }
 
 RocketModel::HullBell RocketModel::buildHullBell(RenderBackend& b, const RocketDims& d) const {
@@ -109,7 +109,6 @@ RocketModel::HullBell RocketModel::buildHullBell(RenderBackend& b, const RocketD
                 geom::appendFrustum(hull, bot + len * k / rings, bot + len * (k + 1) / rings, r, r,
                                     kSides, kBody, k == 0, k == rings - 1);
         }
-        geom::appendFins(hull, stack[i].fins, top, r, kBody);
         top = bot;
     }
 
@@ -137,7 +136,10 @@ RocketModel::HullBell RocketModel::buildHullBell(RenderBackend& b, const RocketD
     geom::appendRevolve(bell, bp, kSides, kBell, /*capBase=*/false);
     MeshHandle bellH = b.CreateMesh(bell);
 
-    return { d, hullH, bellH };
+    std::vector<MeshHandle> fins;
+    for (const HullSection& s : d.sections) fins.push_back(s.fins.s > 0 ? b.CreateMesh(geom::buildFin(s.fins, kBody)) : 0);
+
+    return { d, hullH, bellH, fins };
 }
 
 void RocketModel::Draw(RenderBackend& b, const RocketFrame& f) const {
@@ -152,6 +154,7 @@ void RocketModel::Draw(RenderBackend& b, const RocketFrame& f) const {
     Material solid;
     solid.lit = true;   // lit = the backend applies aerodynamic heating
     b.DrawModel(hull_, hullM, solid);
+    for (const FinPose& fin : f.fins) b.DrawModel(fins_[fin.section], fin.model, solid);
     if (f.heating > 0.25f) drawWake(b, f);
     if (!f.has_engine) return;   // engineless stage (e.g. nosecone): no bell, thrust line or plume
     b.DrawModel(bell_, f.bell, solid);

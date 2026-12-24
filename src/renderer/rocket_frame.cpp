@@ -8,6 +8,32 @@ double bellLength(const RocketSnapshot& st) {
     return 3.0 * (st.stack.empty() ? st.radius : st.stack.front().geometry.radius);
 }
 
+/**
+ * @brief places every fin on the rocket, each turned about the middle of its root chord
+ * @param st the rocket
+ * @param hull body-local -> view
+ * @return one pose per fin
+ */
+static std::vector<FinPose> finPoses(const RocketSnapshot& st, const RMat4& hull) {
+    std::vector<FinPose> poses;
+    double top = st.cm_dist - st.length;   // a stage's leading edge along the body from the CoM (m)
+    for (size_t k = 0; k < st.stack.size(); k++) {
+        const FinSet& f = st.stack[k].fins;
+        const float R = (float)st.stack[k].geometry.radius;
+        top += st.stack[k].length;
+        const float z = (float)(top - f.x_f - 0.5 * f.c_r);
+
+        for (int i = 0; i < f.N; i++) {
+            const double phi = consts::TAU * i / f.N, delta = f.delta_0 + f.delta[i];
+            const RMat4 around = rmath::fromQuat(std::cos(phi / 2), 0, 0, std::sin(phi / 2));       // to its place on the hull
+            const RMat4 turn   = rmath::fromQuat(std::cos(delta / 2), -std::sin(delta / 2), 0, 0);  // about its span
+            const RMat4 body   = rmath::mul(around, rmath::mul(rmath::translate({ R, 0, z }), turn));
+            poses.push_back({ (int)k, rmath::mul(hull, body) });
+        }
+    }
+    return poses;
+}
+
 RocketFrame makeRocketFrame(const RocketSnapshot& st, const ViewSpace& view, float thrust, double det_time, double now) {
     const Quat& qr = st.q_rocket;
     const Quat& qe = st.q_engine;
@@ -22,13 +48,13 @@ RocketFrame makeRocketFrame(const RocketSnapshot& st, const ViewSpace& view, flo
                                   : s.geometry.shape == Shape::Sphere ? HullSection::Sphere
                                                                       : HullSection::Cylinder;
         f.dims.sections.push_back({ k, s.geometry.radius, s.length,
-                                    { s.fins.N, s.fins.c_r, s.fins.c_t, s.fins.s, s.fins.x_t,
-                                      s.fins.t, s.fins.x_f, s.fins.delta_0 } });
+                                    { s.fins.c_r, s.fins.c_t, s.fins.s, s.fins.x_t, s.fins.t } });
     }
 
     f.hull = rmath::mul(rmath::translate(view.at(st.r)),
              rmath::mul(rmath::viewBasis((float)consts::M_TO_KM), rmath::fromQuat(qr.w, qr.x, qr.y, qr.z)));
     f.bell = rmath::mul(f.hull, rmath::mul(rmath::translate({ 0, 0, (float)pivot }), rmath::fromQuat(qe.w, qe.x, qe.y, qe.z)));
+    f.fins = finPoses(st, f.hull);
     f.has_engine = st.has_engine;
 
     const float t = (float)now;
