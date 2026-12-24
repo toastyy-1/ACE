@@ -167,12 +167,12 @@ void WireEarth::Draw(wire::Pipeline& p, const EarthFrame& f, const RCamera& cam,
     }
 
     // All the fills, then all the lines: the fill state is switched once.
-    for (size_t i = 0; i < chunks_.size(); ++i) p.Fill(chunkMesh(chunks_[i]), models_[i]);
     wire::Shading s;
+    if (sun) { s.light = *sun; s.night = 0.65f; }
+    for (size_t i = 0; i < chunks_.size(); ++i) p.Fill(chunkMesh(chunks_[i]), models_[i], theme::kSurface, s);
     s.tint = theme::kGrid;
     s.grazeFade = true;
     s.eye = cam.position;
-    if (sun) { s.light = *sun; s.night = 0.45f; }
     for (size_t i = 0; i < chunks_.size(); ++i) p.Edges(chunkMesh(chunks_[i]), models_[i], s);
 
     evict();

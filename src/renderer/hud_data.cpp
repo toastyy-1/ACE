@@ -35,7 +35,7 @@ HudFrame buildHud(const Scene& s) {
     h.alt_km    = altitudeOf(r.r) * consts::M_TO_KM;
     h.lat_deg   = asinDeg(up.z);
     h.lon_deg   = std::atan2(up.y, up.x) * consts::RAD_TO_DEG;
-    h.speed     = r.v.mag();
+    h.speed     = airVelocity(r).mag();
     h.vspeed    = r.v.dot(up);
     h.accel     = r.a.mag();
 

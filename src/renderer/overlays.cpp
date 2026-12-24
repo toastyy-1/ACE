@@ -11,11 +11,19 @@ namespace {
 constexpr float  kWidth    = 2.0f;
 constexpr double kPadShown = 40.0;   // km, the pad is drawn within this range, a pin past it
 
+// Arrows. Green, magenta, amber and red already mean something else on the display.
+constexpr RColor kVel    = { 255, 255, 255, 255 };
+constexpr RColor kThrust = { 200, 255,  60, 255 };
+constexpr RColor kGrav   = { 190, 150, 255, 255 };
+constexpr RColor kDrag   = { 255, 140,  50, 255 };
+constexpr RColor kGround = { 215, 195, 160, 255 };
+constexpr double kMinG     = 0.05;   // weaker forces aren't shown
+constexpr double kMinSpeed = 1.0;    // m/s
+
 } // namespace
 
 void Overlays::Init(RenderBackend& b) {
     sphere_ = b.CreateMesh(geom::buildSphere(1.0f, 8, 12));
-    cone_   = b.CreateMesh(geom::buildCone(10));
 }
 
 void Overlays::pad(const Scene& s, const RocketSnapshot& r, const FlightRecord& f) {
@@ -121,41 +129,83 @@ void Overlays::DrawBodyAxes(const Scene& s) {
 }
 
 void Overlays::DrawForces(const Scene& s) {
-    // Forces are per unit mass on one shared log scale so they compare at a glance:
-    // 1 g is one unit, 3 g two, 7 g three. Gravity includes the sun and moon; the
-    // ground's push is whatever the rest don't account for. Velocity is a fixed length.
-    const RColor kDrag = { 255, 40, 40, 255 };
+    // Forces are per unit mass on one log scale so they compare at a glance: 1 g is
+    // one unit, 3 g two, 7 g three. Gravity includes the sun and moon; the ground's
+    // push is whatever the rest don't account for. Velocity is a fixed length.
+    if (s.rockets.empty()) return;
+    const RocketSnapshot& r = s.rockets[s.primary];
+    if (r.exploded) return;
     lines_.clear();
-    for (size_t i = 0; i < s.rockets.size(); ++i) {
-        const RocketSnapshot& r = s.rockets[i];
-        if (r.exploded) continue;
-        const RVec3 o = s.view.at(r.r);
-        const float unit = s.Range(o) * 0.1f;
 
-        auto arrow = [&](const Vec3& dir, float len, RColor c, const char* label) {
-            const RVec3 d = ViewSpace::dir(dir);
-            if (len < unit * 0.01f || rmath::length(d) < 0.5f) return;
-            const RVec3 tip  = rmath::add(o, d, len);
-            const float head = std::fmin(unit * 0.12f, len * 0.4f);
-            const RVec3 base = rmath::add(tip, d, -head);
-            lines_.push_back({ o, c });
-            lines_.push_back({ base, c });
-            Material m;
-            m.color = c;
-            s.backend.DrawModel(cone_, rmath::orientCone(base, tip, head * 0.35f), m);
-            if ((int)i == s.primary) s.backend.DrawLabel(tip, label, c);
-        };
-        auto force = [&](const Vec3& a, RColor c, const char* name) {
-            const double g = a.mag() / consts::g0;
-            arrow(a, unit * (float)std::log2(1.0 + g), c, fmt("%s %.2f G", name, g));
-        };
-        arrow(r.v, unit * 1.5f, kYellow, fmt("VEL %.0f M/S", r.v.mag()));
-        force(r.a_thrust, kGreen,  "THR");
-        force(r.a_grav,   kOrange, "GRAV");
-        force(r.a_drag,   kDrag,   "DRAG");
-        force(r.a - r.a_grav - r.a_thrust - r.a_drag, kWhite, "GND");
+    const RVec3 o     = s.view.at(r.r);
+    const float unit  = s.Range(o) * 0.1f, gap = unit * 0.2f;
+    const RVec3 nose  = ViewSpace::dir(rotate_by_quat(r.q_rocket, { 0, 0, 1 }));
+    const RVec3 toEye = rmath::normalize(rmath::sub(s.cam.position, o));
+    const RVec3 right = rmath::normalize(rmath::cross(s.cam.up, toEye));
+
+    // The hull around the centre of mass (km).
+    double wide = r.radius;
+    for (const StageShape& st : r.stack) wide = std::max(wide, st.geometry.radius + st.fins.span);
+    const float half = (float)(wide * consts::M_TO_KM);
+    const float fore = (float)((r.cm_dist + r.nose_length) * consts::M_TO_KM);
+    const float aft  = (float)((r.length - r.cm_dist) * consts::M_TO_KM);
+
+    // Gravity runs down one side of the hull as seen on screen, drag and the ground's
+    // push down the other. Gravity takes the lower side, and only swaps once it's
+    // clearly wrong, so an upright rocket doesn't flicker.
+    RVec3 side = rmath::cross(nose, toEye);
+    side = rmath::length(side) > 0.05f ? rmath::normalize(side) : right;
+    if (rmath::dot(side, ViewSpace::dir(r.a_grav)) * lane_ < -0.08f) lane_ = -lane_;
+    const RVec3 low  = rmath::add(o, side, lane_ * (half + gap));
+    const RVec3 high = rmath::add(o, side, -lane_ * (half + gap));
+
+    auto seg = [&](const RVec3& a, const RVec3& b, RColor c) { lines_.push_back({ a, c }); lines_.push_back({ b, c }); };
+    // Text past the far end of an arrow, on the side away from the rocket.
+    auto label = [&](const RVec3& end, const RVec3& out, RColor c, const char* text) {
+        const bool left = rmath::dot(rmath::sub(end, o), right) < -unit * 0.1f;
+        s.backend.DrawLabel(rmath::add(end, out, unit * 0.1f), text, c, left);
+    };
+
+    // A line with a small solid head, turned to face the camera.
+    auto arrow = [&](const RVec3& tail, const RVec3& d, float len, RColor c) {
+        const float head = std::fmin(unit * 0.16f, len * 0.5f);
+        const RVec3 tip  = rmath::add(tail, d, len), neck = rmath::add(tip, d, -head);
+        const RVec3 w    = rmath::normalize(rmath::cross(d, toEye));
+        seg(tail, tip, c);
+        const int strokes = 8;   // fanned from the tip, close enough to fill the head
+        for (int i = 0; i <= strokes; ++i) seg(tip, rmath::add(neck, w, head * 0.35f * (2.0f * i / strokes - 1.0f)), c);
+    };
+
+    // `pushes` puts the arrow's tip at `at` instead of its tail.
+    auto force = [&](const Vec3& a, const RVec3& at, bool pushes, RColor c, const char* name) {
+        const double g = a.mag() / consts::g0;
+        if (g < kMinG) return;
+        const RVec3 d    = ViewSpace::dir(a);
+        const float len  = unit * (float)std::log2(1.0 + g);
+        const RVec3 tail = pushes ? rmath::add(at, d, -len) : at;
+        arrow(tail, d, len, c);
+        label(pushes ? tail : rmath::add(tail, d, len), rmath::scaled(d, pushes ? -1.0f : 1.0f), c, fmt("%s %.2f G", name, g));
+    };
+
+    // Thrust pushes on the nozzle, the ground on the base.
+    const Vec3 push = rotate_by_quat(r.q_rocket, rotate_by_quat(r.q_engine, { 0, 0, 1 }));
+    const Vec3 exit = r.r + rotate_by_quat(r.q_rocket, { 0, 0, r.cm_dist - r.engine_dist }) - push * 1.5;
+    force(r.a_thrust, rmath::add(s.view.at(exit), ViewSpace::dir(push), -gap), true, kThrust, "THR");
+    force(r.a_grav, low,  false, kGrav, "GRAV");
+    force(r.a_drag, high, false, kDrag, "DRAG");
+    force(r.a - r.a_grav - r.a_thrust - r.a_drag, rmath::add(high, nose, -aft), false, kGround, "GND");
+
+    // Velocity over the ground, from where it leaves the hull.
+    const Vec3 v = airVelocity(r);
+    if (v.mag() > kMinSpeed) {
+        const RVec3 d    = ViewSpace::dir(v);
+        const float along = rmath::dot(d, nose), across = std::sqrt(std::max(0.0f, 1.0f - along * along));
+        const float ends  = (along > 0.0f ? fore : aft) / std::max(std::fabs(along), 1e-3f);
+        const RVec3 a    = rmath::add(o, d, std::min(ends, half / std::max(across, 1e-3f)) + gap);
+        arrow(a, d, unit * 2.2f, kVel);
+        label(rmath::add(a, d, unit * 2.2f), d, kVel, fmt("VEL %.0f M/S", v.mag()));
     }
-    s.backend.DrawLines(lines_.data(), lines_.size(), kWidth);
+    s.backend.DrawLines(lines_.data(), lines_.size(), kWidth, true);
 }
 
 }

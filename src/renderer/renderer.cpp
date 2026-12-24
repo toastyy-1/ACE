@@ -94,12 +94,12 @@ void Renderer::drawFrame(double dt) {
     if (toggles_[kDebug].on) {
         overlays_.DrawEciAxes(s);
         overlays_.DrawBodyAxes(s);
-        overlays_.DrawForces(s);
     }
     if (toggles_[kTrajectory].on) predictor_.Draw(s);
     if (toggles_[kPath].on)       trails_.Draw(s);
     if (toggles_[kEffects].on)    effects_.Draw(s);
     drawRockets(s);
+    if (toggles_[kForces].on)     overlays_.DrawForces(s);
     backend_.End3D();
 
     HudFrame hud = buildHud(s);

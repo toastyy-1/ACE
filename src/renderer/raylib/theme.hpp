@@ -15,7 +15,8 @@ inline constexpr RColor kCaution  { 255, 200,   0, 255 };
 inline constexpr RColor kWarn     { 255,  40,  40, 255 };
 inline constexpr RColor kInactive { 130, 130, 130, 255 };  // off / secondary
 inline constexpr RColor kBorder   {  90,  90,  90, 255 };  // box outlines
-inline constexpr RColor kGrid     {  35,  65,  95, 255 };  // the globe's grid
+inline constexpr RColor kSurface  {  16,  46,  78, 255 };  // the globe itself
+inline constexpr RColor kGrid     {  70, 125, 175, 255 };  // the globe's grid
 inline constexpr RColor kCoast    { 200, 200, 200, 255 };  // continent outlines
 
 inline RColor withAlpha(RColor c, unsigned char a) { c.a = a; return c; }

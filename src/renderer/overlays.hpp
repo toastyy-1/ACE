@@ -14,12 +14,13 @@ public:
     void DrawSites(const Scene& s);
     void DrawEciAxes(const Scene& s);
     void DrawBodyAxes(const Scene& s);
-    void DrawForces(const Scene& s);
+    void DrawForces(const Scene& s);   // the selected rocket's, over everything else
 
 private:
     void pad(const Scene& s, const RocketSnapshot& r, const FlightRecord& f);
 
-    MeshHandle sphere_ = 0, cone_ = 0;
+    MeshHandle sphere_ = 0;
+    float      lane_ = 1.0f;          // side of the rocket gravity is drawn on
     std::vector<LineVertex> lines_;   // reused by every draw
 };
 

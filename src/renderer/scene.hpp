@@ -96,7 +96,8 @@ struct HudFrame {
     double mach = 0, q = 0;           // Mach number, dynamic pressure (Pa)
     Vec3   pos_km{};                  // ECEF
     double alt_km = 0, lat_deg = 0, lon_deg = 0;
-    double speed = 0, vspeed = 0, accel = 0;
+    double speed = 0, vspeed = 0;     // relative to the ground
+    double accel = 0;
     double target_range_km = 0;       // great circle, ground point -> aim point
     double pitch_deg = 0;             // nose above the local horizon
     double gimbal_deg = 0;            // total nozzle deflection

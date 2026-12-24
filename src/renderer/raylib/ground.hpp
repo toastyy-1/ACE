@@ -16,6 +16,7 @@ struct WorldLabel {
     RVec3       pos;        // view space (km)
     std::string text;
     RColor      color;
+    bool        left = false;   // text sits left of the point, not right
 };
 
 class GroundMarks {

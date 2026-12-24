@@ -40,7 +40,7 @@ public:
     int ScreenHeight() const override;
 
     void DrawModel(MeshHandle h, const RMat4& model, const Material& mat) override;
-    void DrawLines(const LineVertex* v, size_t count, float width) override;
+    void DrawLines(const LineVertex* v, size_t count, float width, bool on_top) override;
     void DrawRocket(const RocketFrame& f) override;
     void DrawEarth(const EarthFrame& f) override;
 

@@ -40,7 +40,7 @@ in vec4 vertexColor;
 uniform mat4 mvp;
 uniform mat4 matModel;
 uniform vec4 tint;
-uniform vec4 fillColor;   // a > 0: hidden-line fill, drawn in exactly this colour
+uniform vec4 fillColor;   // a > 0: hidden-line fill, in this colour instead of the vertex colour
 uniform vec4 heat;        // xyz: unit direction of travel (view), w: heating [0,1]
 uniform vec4 graze;       // xyz: eye (view), w > 0: fade edges seen edge-on
 uniform vec4 light;       // xyz: unit direction to the sun (view), w > 0: night-side brightness
@@ -49,9 +49,7 @@ out float depthM;
 void main() {
     gl_Position = mvp*vec4(vertexPosition, 1.0);
     depthM = gl_Position.w*1000.0;
-    if (fillColor.a > 0.0) { fragColor = fillColor; return; }
-
-    vec4 c = vertexColor*tint;
+    vec4 c = fillColor.a > 0.0 ? fillColor : vertexColor*tint;
     if (graze.w > 0.0) {
         // Lines seen near edge-on pack tighter than a pixel and crawl as the
         // camera moves, so the surface grid fades toward the horizon.
@@ -303,24 +301,21 @@ void Pipeline::setMatrices(const RMat4& model) {
 }
 
 void Pipeline::setShading(const Shading& s, const float* fill) {
-    if (fill) {
-        setVec4(locFill_, fill_, fill[0], fill[1], fill[2], fill[3]);
-        return;
-    }
-    setVec4(locFill_, fill_, 0, 0, 0, 0);
+    if (fill) setVec4(locFill_, fill_, fill[0], fill[1], fill[2], fill[3]);
+    else      setVec4(locFill_, fill_, 0, 0, 0, 0);
     setVec4(locTint_, tint_, s.tint.r / 255.0f, s.tint.g / 255.0f, s.tint.b / 255.0f, s.tint.a / 255.0f);
     setVec4(locHeat_, heat_, s.heatDir.x, s.heatDir.y, s.heatDir.z, s.heat);
     setVec4(locGraze_, graze_, s.eye.x, s.eye.y, s.eye.z, s.grazeFade ? 1.0f : 0.0f);
     setVec4(locLight_, light_, s.light.x, s.light.y, s.light.z, s.night);
 }
 
-void Pipeline::Fill(const GpuMesh& m, const RMat4& model, RColor color) {
+void Pipeline::Fill(const GpuMesh& m, const RMat4& model, RColor color, const Shading& s) {
     if (!m.vao || m.tris == 0) return;
     use(Mode::Fill);
     rlEnableShader(prog_);
     setMatrices(model);
     const float solid[4] = { color.r / 255.0f, color.g / 255.0f, color.b / 255.0f, 1.0f };
-    setShading(Shading{}, color.a ? solid : bg_);
+    setShading(s, color.a ? solid : bg_);
     rlEnableVertexArray(m.vao);
     glDrawElements(GL_TRIANGLES, m.tris, GL_UNSIGNED_INT, nullptr);
 }

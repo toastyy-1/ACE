@@ -50,11 +50,12 @@ private:
     bool      have_ephem_ = false;
 
     // Overlay switches, in number key order.
-    struct { const char* name; bool on; } toggles_[7] = {
+    struct { const char* name; bool on; } toggles_[8] = {
         { "Trajectory", true }, { "Path", true },    { "Labels", true }, { "Pads", true },
         { "Telemetry", true },  { "Debug", false },  { "Effects", true },
+        { "Forces", true },
     };
-    enum { kTrajectory, kPath, kLabels, kPads, kTelemetry, kDebug, kEffects };
+    enum { kTrajectory, kPath, kLabels, kPads, kTelemetry, kDebug, kEffects, kForces };
 };
 
 }

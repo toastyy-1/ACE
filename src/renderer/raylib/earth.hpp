@@ -7,7 +7,7 @@
 #include <vector>
 
 // The raylib backend's Earth: a smooth sphere of EARTH_RADIUS (the same ground
-// the sim uses in this build), drawn as a hidden-line wireframe grid.
+// the sim uses in this build), drawn as a solid sunlit surface under a grid.
 //
 // The grid is the cube-sphere quadtree from TerrainLod, so line density follows
 // view distance: a coarse lattice from orbit that refines to metre-scale squares

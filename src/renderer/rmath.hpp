@@ -82,6 +82,7 @@ inline RMat4 viewBasis(float metresToKm) {
 // a + b * k
 inline RVec3 add(const RVec3& a, const RVec3& b, float k = 1.0f) { return { a.x+b.x*k, a.y+b.y*k, a.z+b.z*k }; }
 inline RVec3 sub(const RVec3& a, const RVec3& b) { return { a.x-b.x, a.y-b.y, a.z-b.z }; }
+inline RVec3 scaled(const RVec3& v, float k) { return { v.x*k, v.y*k, v.z*k }; }
 inline float dot(const RVec3& a, const RVec3& b) { return a.x*b.x + a.y*b.y + a.z*b.z; }
 inline RVec3 cross(const RVec3& a, const RVec3& b) {
     return { a.y*b.z - a.z*b.y, a.z*b.x - a.x*b.z, a.x*b.y - a.y*b.x };

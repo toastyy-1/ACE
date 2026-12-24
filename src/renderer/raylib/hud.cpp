@@ -375,13 +375,20 @@ void DisplayHud::markers(const HudFrame& hud, const HudView& v) const {
 
 void DisplayHud::worldLabels(const HudView& v) const {
     if (!v.labels) return;
+    std::vector<Rectangle> placed;
     for (const WorldLabel& l : *v.labels) {
         ScreenPoint sp = v.project(l.pos);
         if (!sp.visible) continue;
         int w = width(l.text.c_str(), kCap);
-        int x = (int)sp.x + 8, y = (int)sp.y - 10;
+        int x = l.left ? (int)sp.x - 8 - w : (int)sp.x + 8, y = (int)sp.y - 10;
         if (x + w < 0 || x > v.width || y < 0 || y > v.height - kKeysH) continue;
-        DrawRectangle(x - 3, y - 1, w + 6, kCap + 2, BLACK);   // keeps it legible over the grid
+        // Slide down past any label already there.
+        Rectangle box = { (float)(x - 3), (float)(y - 1), (float)(w + 6), (float)(kCap + 2) };
+        for (size_t i = 0; i < placed.size(); ++i)
+            if (CheckCollisionRecs(box, placed[i])) { box.y = placed[i].y + placed[i].height + 2; i = (size_t)-1; }
+        placed.push_back(box);
+        y = (int)box.y + 1;
+        DrawRectangleRec(box, BLACK);   // keeps it legible over the grid
         Text(l.text.c_str(), x, y, kCap, l.color);
     }
 }

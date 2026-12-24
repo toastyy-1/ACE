@@ -166,7 +166,7 @@ void RaylibBackend::DrawModel(MeshHandle h, const RMat4& model, const Material& 
     if (additive) rlSetBlendMode(RL_BLEND_ALPHA);
 }
 
-void RaylibBackend::DrawLines(const LineVertex* v, size_t count, float width) {
+void RaylibBackend::DrawLines(const LineVertex* v, size_t count, float width, bool on_top) {
     // Into the display palette. Runs of one colour (a whole path) look it up once.
     remapped_.resize(count);
     RColor in = { 0, 0, 0, 0 }, out = in;
@@ -176,7 +176,9 @@ void RaylibBackend::DrawLines(const LineVertex* v, size_t count, float width) {
         remapped_[i] = { v[i].pos, out };
     }
     rlSetLineWidth(width > 1.5f ? 1.5f : width);   // thin, crisp strokes
+    if (on_top) rlDisableDepthTest();
     wire_.Lines(remapped_.data(), count);
+    if (on_top) rlEnableDepthTest();
 }
 
 void RaylibBackend::DrawRocket(const RocketFrame& f) {
@@ -205,8 +207,8 @@ void RaylibBackend::DrawSky(const SkyFrame& f) {
     sky_.Draw(wire_, f, cam_);
 }
 
-void RaylibBackend::DrawLabel(const RVec3& pos, const char* text, RColor c) {
-    labels_.push_back({ pos, text, theme::Remap(c) });
+void RaylibBackend::DrawLabel(const RVec3& pos, const char* text, RColor c, bool left) {
+    labels_.push_back({ pos, text, theme::Remap(c), left });
 }
 
 bool RaylibBackend::DrawHud(const HudFrame& hud) {

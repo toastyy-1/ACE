@@ -109,7 +109,7 @@ void Coastline::Draw(wire::Pipeline& p, const EarthFrame& f, const RVec3* sun) {
 
     wire::Shading s;
     s.tint = theme::withAlpha(theme::kCoast, (unsigned char)(fade * 255.0));
-    if (sun) { s.light = *sun; s.night = 0.4f; }
+    if (sun) { s.light = *sun; s.night = 0.6f; }
     p.Edges(mesh_, model, s);
 }
 

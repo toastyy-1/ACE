@@ -60,9 +60,6 @@ make run-headless
 Camera: `WASD` + `QE` to move, mouse to look, `shift` to boost, `F` to recenter on the vehicle,
 `TAB` to cycle tracked rocket, `V` to switch view (orbit, chase, launch pad).
 
-Overlays: `1` predicted trajectory, `2` flown path, `3` labels, `4` pads, `5` telemetry, `6` debug (axes and forces), `7` effects.
-The smoke and the falling spent stages are only drawn, the sim does not simulate them.
-
 ---
 
 ## 4. Configuring the environment (`config/`)

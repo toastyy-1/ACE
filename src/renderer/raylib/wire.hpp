@@ -43,7 +43,7 @@ void     DestroyIndices(unsigned ebo);
 // splits a quad (so a flat cap shows its rim, not its fan).
 std::vector<uint32_t> FeatureEdges(const Mesh& m);
 
-// Per-draw colouring for Edges().
+// Per-draw colouring.
 struct Shading {
     RColor tint = kWhite;       // multiplies the vertex colour
     // Aerodynamic heating: edges whose normal faces `heatDir` (the direction of
@@ -73,8 +73,9 @@ public:
     void NextFrame();
 
     // Hidden-line occluder: the mesh's triangles in the background colour, or in
-    // `color` when it isn't fully transparent (a solid shape).
-    void Fill(const GpuMesh& m, const RMat4& model, RColor color = { 0, 0, 0, 0 });
+    // `color` when it isn't fully transparent (a solid shape). `s` shades it like
+    // Edges(), except that `color` replaces the tint.
+    void Fill(const GpuMesh& m, const RMat4& model, RColor color = { 0, 0, 0, 0 }, const Shading& s = {});
     // The mesh's outline. Blend mode and depth writes are left to the caller.
     void Edges(const GpuMesh& m, const RMat4& model, const Shading& s);
     // Transient view-space line list (pairs), streamed to the GPU.

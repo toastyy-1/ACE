@@ -60,7 +60,8 @@ public:
     // A static mesh placed by a model matrix, shaded/blended per Material.
     virtual void DrawModel(MeshHandle h, const RMat4& model, const Material& mat) = 0;
     // A transient line list in view space (pairs of vertices), per-vertex colour.
-    virtual void DrawLines(const LineVertex* v, size_t count, float width) = 0;
+    // `on_top` draws over everything already in the scene.
+    virtual void DrawLines(const LineVertex* v, size_t count, float width, bool on_top = false) = 0;
 
     // Semantic scene objects (the backend owns the geometry, textures, and
     // shaders and renders the supplied domain frame however it likes).
@@ -68,8 +69,9 @@ public:
     virtual void DrawEarth(const EarthFrame& f) = 0;
     // Optional: the sun and moon, drawn before the Earth.
     virtual void DrawSky(const SkyFrame& /*f*/) {}
-    // Optional: text pinned to a view-space point, drawn with the HUD.
-    virtual void DrawLabel(const RVec3& /*pos*/, const char* /*text*/, RColor /*c*/) {}
+    // Optional: text pinned to a view-space point, drawn with the HUD, to the
+    // right of the point or to its left.
+    virtual void DrawLabel(const RVec3& /*pos*/, const char* /*text*/, RColor /*c*/, bool /*left*/ = false) {}
 
     // 2D overlay (screen-space, drawn after End3D).
     virtual void DrawRect(int x, int y, int w, int h, RColor c) = 0;

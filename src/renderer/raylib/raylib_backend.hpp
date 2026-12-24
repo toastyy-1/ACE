@@ -14,7 +14,7 @@ namespace renderer {
 
 // Lightweight raylib backend (`make`): no bgfx, no textures, no shaders beyond
 // one tiny wireframe program. Every solid is drawn as its hidden-line outline
-// (wire.hpp), the Earth as an LOD grid over a smooth sphere (earth.hpp), the
+// (wire.hpp), the Earth as an LOD grid over a solid, smooth sphere (earth.hpp), the
 // sun and moon where they really are (sky.hpp), and the overlays the renderer
 // submits as lines are streamed straight to the GPU.
 // Styled after aircraft displays (theme.hpp, hud.hpp).
@@ -43,11 +43,11 @@ public:
     int ScreenHeight() const override;
 
     void DrawModel(MeshHandle h, const RMat4& model, const Material& mat) override;
-    void DrawLines(const LineVertex* v, size_t count, float width) override;
+    void DrawLines(const LineVertex* v, size_t count, float width, bool on_top) override;
     void DrawRocket(const RocketFrame& f) override;
     void DrawEarth(const EarthFrame& f) override;
     void DrawSky(const SkyFrame& f) override;
-    void DrawLabel(const RVec3& pos, const char* text, RColor c) override;
+    void DrawLabel(const RVec3& pos, const char* text, RColor c, bool left) override;
 
     void DrawRect(int x, int y, int w, int h, RColor c) override;
     void DrawRectLines(int x, int y, int w, int h, RColor c) override;

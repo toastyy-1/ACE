@@ -497,7 +497,7 @@ void BgfxBackend::DrawModel(MeshHandle h, const RMat4& model, const Material& ma
     bgfx::submit(0, prog);
 }
 
-void BgfxBackend::DrawLines(const LineVertex* v, size_t count, float /*width*/) {
+void BgfxBackend::DrawLines(const LineVertex* v, size_t count, float /*width*/, bool on_top) {
     if (count < 2) return;                       // bgfx GL has no portable line width (~1px)
     uint32_t n = (uint32_t)count;
     // Degrade gracefully: if the batch doesn't fit the remaining transient pool,
@@ -521,8 +521,8 @@ void BgfxBackend::DrawLines(const LineVertex* v, size_t count, float /*width*/) 
     float unlit[4] = { 0, 0, 0, 0 };          // lines are flat-coloured
     bgfx::setUniform(u_light_, unlit);
     bgfx::setTexture(0, s_tex_, white_);
-    bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A | BGFX_STATE_WRITE_Z
-                   | BGFX_STATE_DEPTH_TEST_LESS | BGFX_STATE_PT_LINES);
+    const uint64_t depthState = on_top ? 0 : BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_LESS;
+    bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A | BGFX_STATE_PT_LINES | depthState);
     bgfx::submit(0, generic_);
 }
 
