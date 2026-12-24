@@ -11,8 +11,7 @@ import numpy as np
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 NESC_DIR = Path(__file__).resolve().parent
-BINARIES = {"dumb_fc.cpp": REPO_ROOT / "build" / "nesc-headless",
-            "schedule_fc.cpp": REPO_ROOT / "build" / "nesc-headless-schedule"}
+BINARY = REPO_ROOT / "program-headless"
 
 # must match src/planetary_constants.hpp
 EARTH_RATE = 7.292115e-5
@@ -56,15 +55,8 @@ NESC_AXES = np.array([[0.0, 1.0, 0.0],
                       [1.0, 0.0, 0.0]])
 
 
-def build(fc):
-    binary = BINARIES[fc]
-    subprocess.run(["make", "headless", f"FC_SRC=test/nesc/{fc}", f"HEADLESS_TARGET={binary.relative_to(REPO_ROOT)}"],
-                   cwd=REPO_ROOT, check=True)
-    return binary
-
-
-def case_fc(case_dir):
-    return "schedule_fc.cpp" if (case_dir / "config" / "fc_schedule.txt").exists() else "dumb_fc.cpp"
+def build():
+    subprocess.run(["make", "nesc"], cwd=REPO_ROOT, check=True)
 
 
 def sim_setting(case_dir, key):
@@ -228,10 +220,10 @@ def plot_quantity(ax_val, ax_diff, label, grid, ours, nesc_runs, stack):
     ax_diff.legend(fontsize=6)
 
 
-def compare(case_dir, binary, plot):
+def compare(case_dir, plot):
     # runs one case, prints its comparison, returns the groups that failed
     print(f"\n== {case_dir.name}", flush=True)
-    subprocess.run([str(binary)], cwd=case_dir, check=True, stdout=subprocess.DEVNULL)
+    subprocess.run([str(BINARY)], cwd=case_dir, check=True, stdout=subprocess.DEVNULL)
 
     ours = read_csv(sorted((case_dir / "data").glob("*.csv"))[0])
     if case_dir.parent.name == "orbit":
@@ -314,8 +306,8 @@ def main():
         cases = [c for c in cases if c.name in args]
 
     plot = "--plot" in sys.argv
-    binaries = {fc: build(fc) for fc in sorted({case_fc(c) for c in cases})}
-    results = {c.name: compare(c, binaries[case_fc(c)], plot) for c in cases}
+    build()
+    results = {c.name: compare(c, plot) for c in cases}
 
     print(f"\n{sum(not f for f in results.values())}/{len(results)} cases pass")
     for group in ("translation", "rotation"):

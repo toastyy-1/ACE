@@ -15,6 +15,7 @@
  * @param current_time current simulation time at a given iteration
  */
 void Rocket::update_flight_controller(double current_time) {
+    if (!fc_api.update) return; // no controller
     if (pending_cutoff) { throttle = 0.0; pending_cutoff = false; } // process engine sub step cutoff
 
     fc_sim_connector::begin(this);

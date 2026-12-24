@@ -3,33 +3,9 @@ CC       := gcc
 CXXFLAGS := -std=c++20 -Wall -Wpedantic -Isrc -Ithird_party -pthread -O3 -ffp-contract=off -flto -funroll-loops -D_USE_MATH_DEFINES
 CFLAGS   := -std=c11 -Wall -Wpedantic -Isrc -O3 -ffp-contract=off
 
-# --- flight controller (swap this out to test your own) ---
-# whatever you point FC_SRC at must implement fc_init / fc_update / fc_free from
-# src/flight-controller/fc_api.h. .c and .cpp both work, and it can be more than one file:
-#
-#     make FC_SRC=src/flight-controller/my_fc/my_fc.c
-#     make FC_SRC="src/flight-controller/my_fc/my_nav.cpp src/flight-controller/my_fc/my_guidance.cpp"
-FC_SRC := src/flight-controller/sub-o-example/src/fc.cpp src/flight-controller/sub-o-example/src/stages.cpp
-
-FC_C_SRCS   := $(filter %.c,$(FC_SRC))
-FC_CXX_SRCS := $(filter-out %.c,$(FC_SRC))
-FC_C_OBJS   := $(addprefix build/flight-controller/,$(FC_C_SRCS:.c=.o))
-
-# --- per rocket flight controllers ---
-# builds FC_SRC into a shared library that a rocket picks with `fc: <path>` in rocket.yaml:
-#
-#     make fc-lib FC_SRC=src/flight-controller/my_fc/my_fc.c FC_LIB=build/flight-controller/my_fc.so
-FC_LIB      := build/flight-controller/sub-o-example.so
-FC_PIC_OBJS := $(addprefix build/flight-controller/pic/,$(FC_C_SRCS:.c=.o))
-
-# the library rocket.yaml loads, built by the run targets
-EXAMPLE_LIB := build/flight-controller/sub-o-example.so
-EXAMPLE_SRC := $(wildcard src/flight-controller/sub-o-example/src/*.cpp)
-
 SIM_SRCS    := src/main.cpp \
                src/sim/src/sim.cpp src/sim/src/rocket.cpp src/sim/src/control.cpp src/sim/src/drag.cpp src/sim/src/propulsion.cpp src/sim/src/gravitation.cpp src/sim/src/atmosphere.cpp src/sim/src/ephemeris.cpp src/sim/src/dop853.cpp \
-               src/sim/src/config.cpp src/sim/src/data_export.cpp src/flight-controller/fc_api.cpp \
-               $(FC_CXX_SRCS)
+               src/sim/src/config.cpp src/sim/src/data_export.cpp src/flight-controller-api/fc_api.cpp
 
 COMMON_SRCS := $(SIM_SRCS) $(wildcard src/renderer/*.cpp)
 
@@ -39,22 +15,40 @@ COMMON_SRCS := $(SIM_SRCS) $(wildcard src/renderer/*.cpp)
 rwildcard = $(foreach d,$(wildcard $(1:=/*)),$(call rwildcard,$d,$2) $(filter $(subst *,%,$2),$d))
 HEADERS   := $(call rwildcard,src,*.hpp *.h)
 
-# a plain c controller gets compiled on its own and linked in
-build/flight-controller/%.o: %.c src/flight-controller/fc_api.h
-	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) -c $< -o $@
+# --- flight controllers ---
+# every folder in config/controllers/ is built into build/controllers/<folder>.so
+FC_DIR   := config/controllers
+FC_NAMES := $(notdir $(patsubst %/,%,$(wildcard $(FC_DIR)/*/)))
+FC_LIBS  := $(FC_NAMES:%=build/controllers/%.so)
 
-build/flight-controller/pic/%.o: %.c src/flight-controller/fc_api.h
-	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) -fPIC -c $< -o $@
+define FC_RULES
+$(1)_OBJS := $$(patsubst $(FC_DIR)/%,build/controllers/%.o,$$(call rwildcard,$(FC_DIR)/$(1),*.c *.cpp))
+FC_OBJS   += $$($(1)_OBJS)
 
-$(EXAMPLE_LIB): $(EXAMPLE_SRC) $(HEADERS)
-	@mkdir -p $(@D)
-	$(CXX) $(CXXFLAGS) -fPIC -shared $(FC_LIB_LDFLAGS) $(EXAMPLE_SRC) -o $@
+build/controllers/$(1).so: $$($(1)_OBJS)
+	$$(CXX) $$(CXXFLAGS) -shared $$(FC_LIB_LDFLAGS) $$^ -o $$@
 
-fc-lib: $(FC_PIC_OBJS)
-	@mkdir -p $(dir $(FC_LIB))
-	$(CXX) $(CXXFLAGS) -fPIC -shared $(FC_LIB_LDFLAGS) $(FC_CXX_SRCS) $(FC_PIC_OBJS) -o $(FC_LIB)
+build/controllers/$(1)/%.c.o: $(FC_DIR)/$(1)/%.c
+	@mkdir -p $$(@D)
+	$$(CC) $$(CFLAGS) -fPIC -MMD -MP -I$(FC_DIR)/$(1) -c $$< -o $$@
+
+build/controllers/$(1)/%.cpp.o: $(FC_DIR)/$(1)/%.cpp
+	@mkdir -p $$(@D)
+	$$(CXX) $$(CXXFLAGS) -fPIC -MMD -MP -I$(FC_DIR)/$(1) -c $$< -o $$@
+
+-include $$($(1)_OBJS:.o=.d)
+endef
+$(foreach n,$(FC_NAMES),$(eval $(call FC_RULES,$(n))))
+
+controllers: $(FC_LIBS)
+
+# scripted controller for the NESC cases
+NESC_FC := build/nesc/schedule_fc.so
+$(NESC_FC): test/nesc/schedule_fc.cpp $(HEADERS)
+	@mkdir -p $(@D)
+	$(CXX) $(CXXFLAGS) -fPIC -shared $(FC_LIB_LDFLAGS) $< -o $@
+
+nesc: headless $(NESC_FC)
 
 # --- raylib backend (`make`): wireframe, no textures, no bgfx needed ---
 RAYLIB_SRCS := $(wildcard src/renderer/raylib/*.cpp)
@@ -120,10 +114,10 @@ endif
 # ---------------------------------------------------------------------------
 # raylib (default)
 # ---------------------------------------------------------------------------
-$(TARGET): $(COMMON_SRCS) $(RAYLIB_SRCS) $(FC_C_OBJS) $(HEADERS) | $(EPHEMERIS)
-	$(CXX) $(CXXFLAGS) $(RAYLIB_ARCH) $(COMMON_SRCS) $(RAYLIB_SRCS) $(FC_C_OBJS) -o $@ $(LDLIBS) $(FC_LDFLAGS)
+$(TARGET): $(COMMON_SRCS) $(RAYLIB_SRCS) $(HEADERS) | $(EPHEMERIS)
+	$(CXX) $(CXXFLAGS) $(RAYLIB_ARCH) $(COMMON_SRCS) $(RAYLIB_SRCS) -o $@ $(LDLIBS) $(FC_LDFLAGS)
 
-run: $(TARGET) $(EXAMPLE_LIB)
+run: $(TARGET) $(FC_LIBS)
 	./$(TARGET)
 
 # ---------------------------------------------------------------------------
@@ -134,11 +128,11 @@ SHADER_BINS := $(SHADER_SRCS:.sc=.bin)
 
 bgfx: $(BGFX_TARGET)
 
-$(BGFX_TARGET): $(COMMON_SRCS) $(BGFX_SRCS) $(FC_C_OBJS) $(HEADERS) shaders-bgfx | $(EPHEMERIS)
+$(BGFX_TARGET): $(COMMON_SRCS) $(BGFX_SRCS) $(HEADERS) shaders-bgfx | $(EPHEMERIS)
 	$(CXX) $(CXXFLAGS) $(BGFX_ARCH) $(BGFX_DEFS) $(BGFX_INCS) \
-	    $(COMMON_SRCS) $(BGFX_SRCS) $(FC_C_OBJS) -o $@ $(BGFX_LIBS) $(BGFX_SYSLIBS) $(FC_LDFLAGS)
+	    $(COMMON_SRCS) $(BGFX_SRCS) -o $@ $(BGFX_LIBS) $(BGFX_SYSLIBS) $(FC_LDFLAGS)
 
-run-bgfx: bgfx $(EXAMPLE_LIB)
+run-bgfx: bgfx $(FC_LIBS)
 	./$(BGFX_TARGET)
 
 # ---------------------------------------------------------------------------
@@ -146,10 +140,10 @@ run-bgfx: bgfx $(EXAMPLE_LIB)
 # ---------------------------------------------------------------------------
 headless: $(HEADLESS_TARGET)
 
-$(HEADLESS_TARGET): $(SIM_SRCS) $(FC_C_OBJS) $(HEADERS) | $(EPHEMERIS)
-	$(CXX) $(CXXFLAGS) $(RAYLIB_ARCH) $(HEADLESS_DEFS) $(SIM_SRCS) $(FC_C_OBJS) -o $@ $(FC_LDFLAGS)
+$(HEADLESS_TARGET): $(SIM_SRCS) $(HEADERS) | $(EPHEMERIS)
+	$(CXX) $(CXXFLAGS) $(RAYLIB_ARCH) $(HEADLESS_DEFS) $(SIM_SRCS) -o $@ $(FC_LDFLAGS)
 
-run-headless: headless $(EXAMPLE_LIB)
+run-headless: headless $(FC_LIBS)
 	./$(HEADLESS_TARGET)
 
 shaders-bgfx: $(SHADER_BINS)
@@ -179,10 +173,10 @@ $(EPHEMERIS):
 
 clean:
 	$(RM) $(TARGET) $(BGFX_TARGET) $(HEADLESS_TARGET)
-	$(RM) $(FC_C_OBJS) $(FC_PIC_OBJS)
+	$(RM) $(FC_LIBS) $(FC_OBJS) $(FC_OBJS:.o=.d) $(NESC_FC)
 
-.PHONY: fc-lib run run-bgfx bgfx headless run-headless shaders-bgfx bgfx-deps clean
-# plain `make` builds the program and its flight controller
-all: $(TARGET) $(EXAMPLE_LIB)
+.PHONY: controllers nesc run run-bgfx bgfx headless run-headless shaders-bgfx bgfx-deps clean
+# plain `make` builds the program and every flight controller
+all: $(TARGET) $(FC_LIBS)
 .DEFAULT_GOAL := all
 .PHONY: all

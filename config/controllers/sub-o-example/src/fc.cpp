@@ -6,7 +6,7 @@
 #include <cmath>
 #include <algorithm>
 #include <vector>
-#include "flight-controller/sub-o-example/inc/fc.hpp"
+#include "inc/fc.hpp"
 
 ///////////////////////////////////////////////////////////////////////////////////////////////
 // entry points                                                                 //

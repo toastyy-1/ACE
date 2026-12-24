@@ -4,7 +4,8 @@
 *.exe
 *.csv
 !config/**/*.csv
-!src/flight-controller/**/*.csv
+config/controllers/*
+!config/controllers/sub-o-example/
 !test/nesc/zero_thrust.csv
 !test/nesc/**/config/*.csv
 test/nesc/**/compare.png

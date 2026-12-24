@@ -4,6 +4,7 @@
 
 rockets:
   - name: atmos_17
+    fc: ../../../../build/nesc/schedule_fc.so
     track_data: true
     export_interval: 0.1
 

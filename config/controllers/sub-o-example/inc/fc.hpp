@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "flight-controller/fc_api.h"
+#include "flight-controller-api/fc_api.h"
 #include <vector>
 
 // the intitial states that the rocket starts at

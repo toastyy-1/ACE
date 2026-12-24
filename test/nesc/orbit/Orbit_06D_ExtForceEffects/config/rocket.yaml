@@ -4,6 +4,7 @@
 
 rockets:
   - name: orbit_06d
+    fc: ../../../../build/nesc/schedule_fc.so
     track_data: true
     export_interval: 60.0
 

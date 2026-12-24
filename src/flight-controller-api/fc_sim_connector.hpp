@@ -5,7 +5,7 @@
 
 // connects FC with rocket class
 
-#include "flight-controller/fc_api.h"
+#include "flight-controller-api/fc_api.h"
 #include <memory>
 #include <string>
 #include <vector>
@@ -28,19 +28,16 @@ void set_rockets(const std::vector<Rocket>* rockets);
 
 // a flight controller's entry point
 struct Api {
-    fc_state* (*init)(const fc_vehicle*) = fc_init;
-    void (*update)(fc_state*, const fc_sensors*, fc_commands*) = fc_update;
-    void (*free)(fc_state*) = fc_free;
+    fc_state* (*init)(const fc_vehicle*) = nullptr;
+    void (*update)(fc_state*, const fc_sensors*, fc_commands*) = nullptr;
+    void (*free)(fc_state*) = nullptr;
 };
 
-/**
- * loads a flight controller built with `make fc-lib`
- * @param path shared library, relative to the working directory. empty gives the built in fc
- */
-Api load(const std::string& path);
+
+Api load(const std::string& fc);
 
 struct StateDeleter {
-    void (*free)(fc_state*) = fc_free;
+    void (*free)(fc_state*) = nullptr;
     void operator()(fc_state* s) const { free(s); }
 };
 

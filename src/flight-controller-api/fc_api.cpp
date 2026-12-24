@@ -1,7 +1,7 @@
 // Copyright 2026 Tyler Wiggins
 // SPDX-License-Identifier: Apache-2.0
 
-#include "flight-controller/fc_sim_connector.hpp"
+#include "flight-controller-api/fc_sim_connector.hpp"
 #include "sim/inc/rocket.hpp"
 #include <cstdlib>
 #include <filesystem>
@@ -29,9 +29,10 @@ void set_rockets(const std::vector<Rocket>* rockets) {
     g_rockets = rockets;
 }
 
-Api load(const std::string& path) {
+Api load(const std::string& fc) {
     Api api;
-    if (path.empty()) return api;
+    if (fc.empty()) return api;
+    std::string path = fc.find('/') == std::string::npos ? "build/controllers/" + fc + ".so" : fc;
 #ifdef _WIN32
     // shortcut: no LoadLibrary path, add one if per rocket fcs are needed on windows
     std::cerr << "fc error: can't load '" << path << "', per rocket flight controllers need linux or mac\n";

@@ -8,7 +8,7 @@
 #include "sim/inc/data_export.hpp"
 #include "sim/inc/ephemeris.hpp"
 #include "sim/inc/ground.hpp"
-#include "flight-controller/fc_sim_connector.hpp"
+#include "flight-controller-api/fc_sim_connector.hpp"
 #include <algorithm>
 #include <array>
 #include <memory>
