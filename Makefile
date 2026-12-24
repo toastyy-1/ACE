@@ -1,161 +1,211 @@
 CXX      := g++
 CC       := gcc
-CXXFLAGS := -std=c++20 -Wall -Wpedantic -Isrc -Ithird_party -pthread -O3 -ffp-contract=off -flto -funroll-loops -D_USE_MATH_DEFINES
-CFLAGS   := -std=c11 -Wall -Wpedantic -Isrc -O3 -ffp-contract=off
+CPPFLAGS := -Isrc -Ithird_party -D_USE_MATH_DEFINES
+# keep -ffp-contract=off and never add -ffast-math, both change sim results
+OPT      := -O3 -ffp-contract=off
+CXXFLAGS := -std=c++20 -Wall -Wpedantic -pthread $(OPT)
+CFLAGS   := -std=c11 -Wall -Wpedantic $(OPT)
+DEPFLAGS  = -MMD -MP
 
-SIM_SRCS    := src/main.cpp \
-               src/sim/src/sim.cpp src/sim/src/rocket.cpp src/sim/src/control.cpp src/sim/src/drag.cpp src/sim/src/propulsion.cpp src/sim/src/gravitation.cpp src/sim/src/atmosphere.cpp src/sim/src/ephemeris.cpp src/sim/src/dop853.cpp \
-               src/sim/src/config.cpp src/sim/src/data_export.cpp src/flight-controller-api/fc_api.cpp
-
-COMMON_SRCS := $(SIM_SRCS) $(wildcard src/renderer/*.cpp)
-
-# Every header under src/. The programs are built in one step from their .cpp
-# files, so without these as prerequisites a header-only edit (theme colours,
-# constants, ...) would leave `make` thinking the program is up to date.
-rwildcard = $(foreach d,$(wildcard $(1:=/*)),$(call rwildcard,$d,$2) $(filter $(subst *,%,$2),$d))
-HEADERS   := $(call rwildcard,src,*.hpp *.h)
-
-# --- setup, a folder in config/ (`make run SETUP=my_setup`) ---
+# setup, a folder in config/ (`make run SETUP=my_setup`)
 SETUP ?= example
 
-# --- flight controllers ---
-# every folder in the setup's controllers/ is built into build/controllers/<setup>/<folder>.so
-FC_DIR   := config/$(SETUP)/controllers
-FC_BUILD := build/controllers/$(SETUP)
-FC_NAMES := $(notdir $(patsubst %/,%,$(wildcard $(FC_DIR)/*/)))
-FC_LIBS  := $(FC_NAMES:%=$(FC_BUILD)/%.so)
+# `make V=1` prints the full commands
+Q := $(if $(V),,@)
 
-define FC_RULES
-$(1)_OBJS := $$(patsubst $(FC_DIR)/%,$(FC_BUILD)/%.o,$$(call rwildcard,$(FC_DIR)/$(1),*.c *.cpp))
-
-$(FC_BUILD)/$(1).so: $$($(1)_OBJS)
-	$$(CXX) $$(CXXFLAGS) -shared $$(FC_LIB_LDFLAGS) $$^ -o $$@
-
-$(FC_BUILD)/$(1)/%.c.o: $(FC_DIR)/$(1)/%.c
-	@mkdir -p $$(@D)
-	$$(CC) $$(CFLAGS) -fPIC -MMD -MP -I$(FC_DIR)/$(1) -c $$< -o $$@
-
-$(FC_BUILD)/$(1)/%.cpp.o: $(FC_DIR)/$(1)/%.cpp
-	@mkdir -p $$(@D)
-	$$(CXX) $$(CXXFLAGS) -fPIC -MMD -MP -I$(FC_DIR)/$(1) -c $$< -o $$@
-
--include $$($(1)_OBJS:.o=.d)
-endef
-$(foreach n,$(FC_NAMES),$(eval $(call FC_RULES,$(n))))
-
-controllers: $(FC_LIBS)
-
-# scripted controller for the NESC cases
-NESC_FC := build/nesc/schedule_fc.so
-$(NESC_FC): test/nesc/schedule_fc.cpp $(HEADERS)
-	@mkdir -p $(@D)
-	$(CXX) $(CXXFLAGS) -fPIC -shared $(FC_LIB_LDFLAGS) $< -o $@
-
-nesc: headless $(NESC_FC)
-
-# --- raylib backend (`make`): wireframe, no textures, no bgfx needed ---
-RAYLIB_SRCS := $(wildcard src/renderer/raylib/*.cpp)
-RAYLIB_ARCH := -march=native
-TARGET      := program
-
-# JPL DE440 ephemeris for sun and moon gravity
-EPHEMERIS   := config/de440s.bsp
-
-# --- bgfx backend (`make bgfx`) ---
-BGFX_SRCS   := $(wildcard src/renderer/bgfx/*.cpp)
-BGFX_ARCH   := -mtune=native
-BGFX_TARGET := program-bgfx
-BGFX_DIR    := build/bgfx
-BGFX_SUB    := third_party/bgfx.cmake
-SHADER_DIR  := src/renderer/bgfx/shaders
-ASSET_DIR   := src/renderer/bgfx
-TEX_ZIP     := $(ASSET_DIR)/bgfx.textures.zip
-BGFX_TEXTURES_READY := $(ASSET_DIR)/.bgfx_textures_ready
-BGFX_DEFS   := -DUSE_BGFX -D_USE_MATH_DEFINES -DBX_CONFIG_DEBUG=0
-# bgfx/3rdparty provides stb/stb_truetype.h for the Greek glyph atlas.
-BGFX_INCS   := -I$(BGFX_SUB)/bgfx/include -I$(BGFX_SUB)/bx/include -I$(BGFX_SUB)/bimg/include \
-               -I$(BGFX_SUB)/bgfx/3rdparty
-BGFX_LIBS   := $(BGFX_DIR)/cmake/bgfx/libbgfx.a \
-               $(BGFX_DIR)/cmake/bimg/libbimg_decode.a \
-               $(BGFX_DIR)/cmake/bimg/libbimg.a \
-               $(BGFX_DIR)/cmake/bx/libbx.a
-
-# --- headless (`make headless`): no renderer ---
-HEADLESS_DEFS   := -DHEADLESS
-HEADLESS_TARGET := program-headless
-
+# ---------------------------------------------------------------------------
+# platform
+# ---------------------------------------------------------------------------
 ifeq ($(OS),Windows_NT)
+    EXE          := .exe
+    JOBS         := $(NUMBER_OF_PROCESSORS)
     LDLIBS       := -lraylib -lopengl32 -lgdi32 -lwinmm -latomic
-    TARGET       := program.exe
-    BGFX_TARGET  := program-bgfx.exe
-    HEADLESS_TARGET := program-headless.exe
     BGFX_SYSLIBS := -lglfw3 -lopengl32 -lgdi32 -luser32 -lshell32 -lkernel32 -lwinmm -latomic
-    SHADERC      := $(BGFX_DIR)/cmake/bgfx/shaderc.exe
     CMAKE_GEN    := MinGW Makefiles
-    RM           := del /Q
     UNZIP        := tar -xf
     UNZIP_DEST   := -C
+    # cmd.exe echoes the quotes back, sh doesn't
+    CMD_SHELL    := $(findstring ",$(shell echo "x"))
 else
-    UNAME_S := $(shell uname -s)
-    ifeq ($(UNAME_S),Darwin)
+    JOBS       := $(shell nproc 2>/dev/null || sysctl -n hw.ncpu)
+    CMAKE_GEN  := Unix Makefiles
+    UNZIP      := unzip -o
+    UNZIP_DEST := -d
+    ifeq ($(shell uname -s),Darwin)
         FC_LIB_LDFLAGS := -undefined dynamic_lookup
-        LDLIBS       := -lraylib -framework OpenGL -framework Cocoa -framework IOKit -framework CoreVideo
-        BGFX_SYSLIBS := -lglfw -framework OpenGL -framework Cocoa -framework IOKit -framework CoreVideo -framework Metal -framework QuartzCore
+        LDLIBS         := -lraylib -framework OpenGL -framework Cocoa -framework IOKit -framework CoreVideo
+        BGFX_SYSLIBS   := -lglfw -framework OpenGL -framework Cocoa -framework IOKit -framework CoreVideo -framework Metal -framework QuartzCore
     else
         LDLIBS       := -lraylib -lGL -lm -lpthread -ldl -lrt -lX11 -latomic
         # fc libraries call back into fc_active_stage and fc_debug_*, export only those so nothing else gets interposed
         FC_LDFLAGS   := -Wl,--export-dynamic-symbol=fc_active_stage -Wl,--export-dynamic-symbol='fc_debug_*' -ldl
         BGFX_SYSLIBS := -lglfw -lGL -lm -lpthread -ldl -lrt -lX11 -latomic
     endif
-    SHADERC   := $(BGFX_DIR)/cmake/bgfx/shaderc
-    CMAKE_GEN := Unix Makefiles
-    RM        := rm -f
-    UNZIP     := unzip -o
-    UNZIP_DEST := -d
 endif
 
-# ---------------------------------------------------------------------------
-# raylib (default)
-# ---------------------------------------------------------------------------
-$(TARGET): $(COMMON_SRCS) $(RAYLIB_SRCS) $(HEADERS) | $(EPHEMERIS)
-	$(CXX) $(CXXFLAGS) $(RAYLIB_ARCH) $(COMMON_SRCS) $(RAYLIB_SRCS) -o $@ $(LDLIBS) $(FC_LDFLAGS)
+ifneq ($(CMD_SHELL),)
+    winpath = $(subst /,\,$1)
+    MKDIR   = mkdir "$(call winpath,$1)" 2>nul || ver >nul
+    RM      = del /Q $(call winpath,$1) 2>nul || ver >nul
+    RMDIR   = rmdir /S /Q $(call winpath,$1) 2>nul || ver >nul
+else
+    MKDIR = mkdir -p $1
+    RM    = rm -f $1
+    RMDIR = rm -rf $1
+endif
 
-run: $(TARGET) $(FC_LIBS)
+# use every core unless -j is given, clean and bgfx-deps have to finish before any other goal starts
+ifeq ($(filter clean bgfx-deps,$(MAKECMDGOALS))$(filter -j% --jobserver%,$(MAKEFLAGS)),)
+    MAKEFLAGS += -j$(JOBS)
+endif
+
+.DEFAULT_GOAL := all
+.DELETE_ON_ERROR:
+.PHONY: all controllers nesc run bgfx run-bgfx headless run-headless shaders-bgfx bgfx-deps clean
+
+# ---------------------------------------------------------------------------
+# sources
+# ---------------------------------------------------------------------------
+SIM_SRCS      := $(wildcard src/sim/src/*.cpp) src/flight-controller-api/fc_api.cpp
+RENDERER_SRCS := $(wildcard src/renderer/*.cpp)
+RAYLIB_SRCS   := $(wildcard src/renderer/raylib/*.cpp)
+BGFX_SRCS     := $(wildcard src/renderer/bgfx/*.cpp)
+
+# raylib and headless share the native objects, only main.cpp differs
+OBJ           := build/obj
+objs           = $(patsubst src/%,$(OBJ)/$1/%.o,$2)
+RAYLIB_OBJS   := $(call objs,native,src/main.cpp $(SIM_SRCS) $(RENDERER_SRCS) $(RAYLIB_SRCS))
+HEADLESS_OBJS := $(call objs,headless,src/main.cpp) $(call objs,native,$(SIM_SRCS))
+BGFX_OBJS     := $(call objs,bgfx,src/main.cpp $(SIM_SRCS) $(RENDERER_SRCS) $(BGFX_SRCS))
+
+TARGET          := program$(EXE)
+BGFX_TARGET     := program-bgfx$(EXE)
+HEADLESS_TARGET := program-headless$(EXE)
+
+# ---------------------------------------------------------------------------
+# compiling
+# ---------------------------------------------------------------------------
+BGFX_DIR := build/bgfx
+BGFX_SUB := third_party/bgfx.cmake
+
+$(OBJ)/native/%:   VARIANT := -march=native
+$(OBJ)/headless/%: VARIANT := -march=native -DHEADLESS
+# bgfx/3rdparty provides stb/stb_truetype.h for the Greek glyph atlas
+$(OBJ)/bgfx/%:     VARIANT := -mtune=native -DUSE_BGFX -DBX_CONFIG_DEBUG=0 \
+                              -I$(BGFX_SUB)/bgfx/include -I$(BGFX_SUB)/bx/include -I$(BGFX_SUB)/bimg/include \
+                              -I$(BGFX_SUB)/bgfx/3rdparty
+
+define COMPILE_RULE
+$(OBJ)/$1/%.o: src/% Makefile
+	@$$(call MKDIR,$$(@D))
+	@echo CXX $$<
+	$$(Q)$$(CXX) $$(CPPFLAGS) $$(CXXFLAGS) $$(VARIANT) $$(DEPFLAGS) -c $$< -o $$@
+endef
+$(foreach v,native headless bgfx,$(eval $(call COMPILE_RULE,$v)))
+
+-include $(patsubst %.o,%.d,$(sort $(RAYLIB_OBJS) $(HEADLESS_OBJS) $(BGFX_OBJS)))
+
+# ---------------------------------------------------------------------------
+# programs
+# ---------------------------------------------------------------------------
+# JPL DE440 ephemeris for sun and moon gravity, covers 1849 - 2150
+EPHEMERIS := config/de440s.bsp
+
+all: $(TARGET) controllers
+
+$(TARGET): $(RAYLIB_OBJS) | $(EPHEMERIS)
+	@echo LINK $@
+	$(Q)$(CXX) $(CXXFLAGS) $(RAYLIB_OBJS) -o $@ $(LDLIBS) $(FC_LDFLAGS)
+
+run: $(TARGET) controllers
 	./$(TARGET) $(SETUP)
+
+headless: $(HEADLESS_TARGET)
+
+$(HEADLESS_TARGET): $(HEADLESS_OBJS) | $(EPHEMERIS)
+	@echo LINK $@
+	$(Q)$(CXX) $(CXXFLAGS) $(HEADLESS_OBJS) -o $@ $(FC_LDFLAGS)
+
+run-headless: headless controllers
+	./$(HEADLESS_TARGET) $(SETUP)
+
+$(EPHEMERIS):
+	curl -fL -o $@ https://naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/de440s.bsp
+
+# ---------------------------------------------------------------------------
+# flight controllers, every folder in the setup's controllers/ is built into
+# build/controllers/<setup>/<folder>.so
+# ---------------------------------------------------------------------------
+rwildcard = $(foreach d,$(wildcard $(1:=/*)),$(call rwildcard,$d,$2) $(filter $(subst *,%,$2),$d))
+
+FC_DIR   := config/$(SETUP)/controllers
+FC_BUILD := build/controllers/$(SETUP)
+FC_NAMES := $(notdir $(patsubst %/,%,$(wildcard $(FC_DIR)/*/)))
+FC_LIBS  := $(FC_NAMES:%=$(FC_BUILD)/%.so)
+
+define FC_RULES
+$1_OBJS := $$(patsubst $(FC_DIR)/%,$(FC_BUILD)/%.o,$$(call rwildcard,$(FC_DIR)/$1,*.c *.cpp))
+
+$(FC_BUILD)/$1.so: $$($1_OBJS)
+	@echo LINK $$@
+	$$(Q)$$(CXX) $$(CXXFLAGS) -shared $$(FC_LIB_LDFLAGS) $$^ -o $$@
+
+$(FC_BUILD)/$1/%.c.o: $(FC_DIR)/$1/%.c Makefile
+	@$$(call MKDIR,$$(@D))
+	@echo CC $$<
+	$$(Q)$$(CC) $$(CPPFLAGS) $$(CFLAGS) -fPIC $$(DEPFLAGS) -I$(FC_DIR)/$1 -c $$< -o $$@
+
+$(FC_BUILD)/$1/%.cpp.o: $(FC_DIR)/$1/%.cpp Makefile
+	@$$(call MKDIR,$$(@D))
+	@echo CXX $$<
+	$$(Q)$$(CXX) $$(CPPFLAGS) $$(CXXFLAGS) -fPIC $$(DEPFLAGS) -I$(FC_DIR)/$1 -c $$< -o $$@
+
+-include $$($1_OBJS:.o=.d)
+endef
+$(foreach n,$(FC_NAMES),$(eval $(call FC_RULES,$n)))
+
+controllers: $(FC_LIBS)
+
+# scripted controller for the NESC cases
+NESC_FC := build/nesc/schedule_fc.so
+nesc: headless $(NESC_FC)
+
+$(NESC_FC): test/nesc/schedule_fc.cpp Makefile
+	@$(call MKDIR,$(@D))
+	@echo CXX $<
+	$(Q)$(CXX) $(CPPFLAGS) $(CXXFLAGS) -fPIC $(DEPFLAGS) -MF $(@:.so=.d) -MT $@ -shared $(FC_LIB_LDFLAGS) $< -o $@
+
+-include $(NESC_FC:.so=.d)
 
 # ---------------------------------------------------------------------------
 # bgfx
 # ---------------------------------------------------------------------------
-SHADER_SRCS := $(wildcard $(SHADER_DIR)/vs_*.sc) $(wildcard $(SHADER_DIR)/fs_*.sc)
-SHADER_BINS := $(SHADER_SRCS:.sc=.bin)
+BGFX_LIBS := $(addprefix $(BGFX_DIR)/cmake/,bgfx/libbgfx.a bimg/libbimg_decode.a bimg/libbimg.a bx/libbx.a)
+SHADERC   := $(BGFX_DIR)/cmake/bgfx/shaderc$(EXE)
+ASSET_DIR := src/renderer/bgfx
+TEX_ZIP   := $(ASSET_DIR)/bgfx.textures.zip
+BGFX_TEXTURES_READY := $(ASSET_DIR)/.bgfx_textures_ready
 
-bgfx: $(BGFX_TARGET)
+SHADER_DIR  := $(ASSET_DIR)/shaders
+SHADER_BINS := $(patsubst %.sc,%.bin,$(wildcard $(SHADER_DIR)/vs_*.sc $(SHADER_DIR)/fs_*.sc))
+$(SHADER_DIR)/vs_%.bin: SHADER_TYPE := vertex
+$(SHADER_DIR)/fs_%.bin: SHADER_TYPE := fragment
 
-$(BGFX_TARGET): $(COMMON_SRCS) $(BGFX_SRCS) $(HEADERS) shaders-bgfx | $(EPHEMERIS)
-	$(CXX) $(CXXFLAGS) $(BGFX_ARCH) $(BGFX_DEFS) $(BGFX_INCS) \
-	    $(COMMON_SRCS) $(BGFX_SRCS) -o $@ $(BGFX_LIBS) $(BGFX_SYSLIBS) $(FC_LDFLAGS)
+bgfx: $(BGFX_TARGET) shaders-bgfx
 
-run-bgfx: bgfx $(FC_LIBS)
+$(BGFX_TARGET): $(BGFX_OBJS) $(wildcard $(BGFX_LIBS)) | $(EPHEMERIS)
+	@echo LINK $@
+	$(Q)$(CXX) $(CXXFLAGS) $(BGFX_OBJS) -o $@ $(BGFX_LIBS) $(BGFX_SYSLIBS) $(FC_LDFLAGS)
+
+run-bgfx: bgfx controllers
 	./$(BGFX_TARGET) $(SETUP)
 
-# ---------------------------------------------------------------------------
-# headless
-# ---------------------------------------------------------------------------
-headless: $(HEADLESS_TARGET)
-
-$(HEADLESS_TARGET): $(SIM_SRCS) $(HEADERS) | $(EPHEMERIS)
-	$(CXX) $(CXXFLAGS) $(RAYLIB_ARCH) $(HEADLESS_DEFS) $(SIM_SRCS) -o $@ $(FC_LDFLAGS)
-
-run-headless: headless $(FC_LIBS)
-	./$(HEADLESS_TARGET) $(SETUP)
-
+# loaded at runtime, so they don't relink the program
 shaders-bgfx: $(SHADER_BINS)
 
-$(SHADER_DIR)/vs_%.bin: $(SHADER_DIR)/vs_%.sc $(SHADER_DIR)/varying.def.sc
-	$(SHADERC) -f $< -o $@ --type vertex   --platform linux -p 150 -i $(BGFX_SUB)/bgfx/src --varyingdef $(SHADER_DIR)/varying.def.sc
-
-$(SHADER_DIR)/fs_%.bin: $(SHADER_DIR)/fs_%.sc $(SHADER_DIR)/varying.def.sc
-	$(SHADERC) -f $< -o $@ --type fragment --platform linux -p 150 -i $(BGFX_SUB)/bgfx/src --varyingdef $(SHADER_DIR)/varying.def.sc
+$(SHADER_BINS): %.bin: %.sc $(SHADER_DIR)/varying.def.sc
+	@echo SHADER $<
+	$(Q)$(SHADERC) -f $< -o $@ --type $(SHADER_TYPE) --platform linux -p 150 -i $(BGFX_SUB)/bgfx/src --varyingdef $(SHADER_DIR)/varying.def.sc
 
 $(BGFX_TEXTURES_READY): $(TEX_ZIP)
 	git lfs pull --include "$(TEX_ZIP)"
@@ -166,20 +216,9 @@ bgfx-deps: $(BGFX_TEXTURES_READY)
 	git submodule update --init --recursive
 	cmake -S $(BGFX_SUB) -B $(BGFX_DIR) -G "$(CMAKE_GEN)" \
 	    -DCMAKE_BUILD_TYPE=Release -DBGFX_BUILD_EXAMPLES=OFF -DBGFX_BUILD_TOOLS=ON
-	cmake --build $(BGFX_DIR) -j 12
+	cmake --build $(BGFX_DIR) -j $(JOBS)
 
-# ---------------------------------------------------------------------------
-# JPL DE440 ephemeris, covers 1849 - 2150
-# ---------------------------------------------------------------------------
-$(EPHEMERIS):
-	curl -fL -o $@ https://naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/de440s.bsp
-
+# keeps the bgfx libraries and textures, they take the longest to build
 clean:
-	$(RM) $(TARGET) $(BGFX_TARGET) $(HEADLESS_TARGET)
-	$(RM) $(call rwildcard,build/controllers,*.so *.o *.d) $(NESC_FC)
-
-.PHONY: controllers nesc run run-bgfx bgfx headless run-headless shaders-bgfx bgfx-deps clean
-# plain `make` builds the program and the setup's flight controllers
-all: $(TARGET) $(FC_LIBS)
-.DEFAULT_GOAL := all
-.PHONY: all
+	$(call RM,$(TARGET) $(BGFX_TARGET) $(HEADLESS_TARGET))
+	$(call RMDIR,$(OBJ) build/controllers build/nesc)
