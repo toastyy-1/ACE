@@ -71,12 +71,11 @@ void Rocket::update_flight_controller(double current_time) {
     }
 
     // sample the sensors
-    fc_sensors sensors{};
-    sensors.t      = current_time;
-    sensors.dt     = current_time - fc_last_time;
-    sensors.a_spec = ins.read_acc(a_spec);
-    sensors.w      = ins.read_gyr(w);
-    sensors.g      = INS::gravity_eci(r);
+    fc_sens.t      = current_time;
+    fc_sens.dt     = current_time - fc_last_time;
+    fc_sens.a_spec = ins.read_acc(a_spec);
+    fc_sens.w      = ins.read_gyr(w);
+    fc_sens.g      = INS::gravity_eci(r);
     fc_last_time   = current_time;
 
     // one shot commands are cleared every step, persistent ones keep their state
@@ -86,7 +85,7 @@ void Rocket::update_flight_controller(double current_time) {
     fc_cmd.launch_abort = 0;
     fc_cmd.cutoff_fraction = 0.0;
 
-    fc_api.update(fc.get(), &sensors, &fc_cmd);
+    fc_api.update(fc.get(), &fc_sens, &fc_cmd);
 
     fc_sim_connector::end();
     apply_fc_commands();

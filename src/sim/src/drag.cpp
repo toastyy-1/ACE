@@ -404,7 +404,6 @@ KinematicModifier Rocket::calc_drag_kinematics(const Vec3& r, const Vec3& v, con
     }
 
     // calculate the properties of the air
-    double air_density, air_pressure, speed_of_sound, mu;
     atmosphere(r.mag() - planet::EARTH.radius, air_density, air_pressure, speed_of_sound, mu);
 
     // move from tip to rear of the active stage
@@ -424,12 +423,14 @@ KinematicModifier Rocket::calc_drag_kinematics(const Vec3& r, const Vec3& v, con
     Vec3 rel_airspeed = v - wind_speed;
     double speed = rel_airspeed.mag();
     double Mach = speed / speed_of_sound;
-    double Re = (air_density * speed * total_len) / mu;
+    Re = (air_density * speed * total_len) / mu;
     mach = Mach;
+    airspeed = speed;
 
     if (speed < 1e-6) {
         dyn_pressure = 0;
         aoa = 0;
+        C_N = C_A = 0;
         drag_accel = {0, 0, 0};
         return {{0, 0, 0}, {0, 0, 0}};
     }
@@ -446,6 +447,8 @@ KinematicModifier Rocket::calc_drag_kinematics(const Vec3& r, const Vec3& v, con
     if (body.n_seg == 1 && body.front.shape == Shape::Sphere) {
         double C_d = body.front.cd >= 0 ? body.front.cd : C_d_sphere(Mach);
         drag_accel = rel_airspeed * (-axial_drag_force(dyn_pressure, A_ref, C_d) / (mass * speed));
+        C_N = 0;
+        C_A = C_d;
         z_cp = 0.5 * total_len;
         Vec3 r_cp = {0, 0, z_cp - z_cm};
         return {drag_accel, r_cp.cross(rotate_by_quat(q.conjugate(), drag_accel * mass))};
@@ -454,14 +457,14 @@ KinematicModifier Rocket::calc_drag_kinematics(const Vec3& r, const Vec3& v, con
     // calculate normal drag acceleration magnitude
     double C_N_pot = C_N_potential(AoA, A_ref, body.A_lift);
     double C_N_body = C_N_lift_subsonic(AoA, body.A_plan, A_ref);
-    double C_N = C_N_pot + C_N_body;
+    C_N = C_N_pot + C_N_body;
     double a_N = normal_drag_force(dyn_pressure, A_ref, C_N) / mass;
 
     // calculat axial drag acceleration magnitude
     bool engine_burning = throttle > 0.0 && active_stage().m_fuel > 0.0;
-    double C_A = C_d_friction(Mach, Re, body.A_wet, A_ref, total_len, diameter)
-               + C_d_wave_drag(body.front_half_angle, Mach) * (A_front / A_ref)
-               + C_d_base_drag(Mach, engine_burning) * (A_base / A_ref);
+    C_A = C_d_friction(Mach, Re, body.A_wet, A_ref, total_len, diameter)
+        + C_d_wave_drag(body.front_half_angle, Mach) * (A_front / A_ref)
+        + C_d_base_drag(Mach, engine_burning) * (A_base / A_ref);
     for (int i = active_idx; i < num_stages(); i++) {
         if (props.stages[i].fins.N > 0) C_A += C_d_fins(props.stages[i].fins, Mach, air_density * speed / mu, A_ref);
     }

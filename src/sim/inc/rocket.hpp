@@ -290,6 +290,7 @@ class Rocket {
     INS ins;
     fc_sim_connector::Api fc_api; // fc entry point to call
     fc_sim_connector::State fc; // state fc_init
+    fc_sensors fc_sens{}; // what it measured on the current step
     fc_commands fc_cmd{}; // what it asked for on the current step
 
     std::unique_ptr<fc_vehicle> fc_veh;
@@ -360,6 +361,14 @@ class Rocket {
     double mach = 0;
     double dyn_pressure = 0;
     double aoa = 0;
+    double airspeed = 0;       // speed relative to the air (m/s)
+    double air_density = 0;    // kg/m^3
+    double air_pressure = 0;   // Pa
+    double speed_of_sound = 0; // m/s
+    double mu = 0;             // dynamic viscosity (Pa*s)
+    double Re = 0;             // Reynolds number over the vehicle length
+    double C_N = 0;            // normal force coefficient, without fin deflection
+    double C_A = 0;            // axial force coefficient
 
 
     // accessors for the currently active stage
@@ -378,6 +387,9 @@ class Rocket {
     void set_start_orbit(const OrbitElements& orbit, const Quat& attitude, const Vec3& body_rates, double target_latitude, double target_longitude); // same as set_start, but starting in orbit
     void set_start_eci(const Vec3& r_eci, const Vec3& v_eci, const Quat& attitude, const Vec3& body_rates, double target_latitude, double target_longitude); // sets the starting and target for ECI position and velocity
     
+    // writes a row of flight data
+    void export_state(double t, double m, double m_fuel, bool on_ground, const Vec3& M_aero, const Vec3& M_thrust);
+
     // kinematic helpers
     void apply_ground_dynamics(double m_end, double dt);
 

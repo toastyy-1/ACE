@@ -18,10 +18,6 @@ DataExport::DataExport(const std::string& filename, double interval) : interval(
         return;
     }
     std::setvbuf(file, nullptr, _IOFBF, FILE_BUFFER_SIZE);
-
-    std::fputs("t,rx,ry,rz,vx,vy,vz,ax,ay,az,qw,qx,qy,qz,wx,wy,wz,m,m_fuel,thrust,"
-               "gx,gy,gz,dragx,dragy,dragz,thrust_ax,thrust_ay,thrust_az,a_spec_x,a_spec_y,a_spec_z,"
-               "altitude,mach,dyn_pressure,aoa,z_cm,z_cp,stage,m_fuel_stage\n", file);
 }
 
 /**
@@ -32,43 +28,64 @@ DataExport::~DataExport() {
 }
 
 /**
- * @brief
- * @param row the row of which a new line should be written
+ * @brief checks if a row should be written, and schedules the next one if so
+ * @param t sim time (s)
+ * @return true if a row is due
  */
-void DataExport::write_row(const ExportRow& row) {
-    if (!file) return;
-
-    // skip rows until the next interval (small tolerance since t accumulates float error each step)
-    double t = row.t;
-    if (t < next_t - 1e-9) return;
+bool DataExport::due(double t) {
+    // small tolerance since t accumulates float error each step
+    if (!file || t < next_t - 1e-9) return false;
     next_t += interval;
     if (next_t < t) next_t = t + interval; // jumped past several intervals (or first row), don't try to catch up
+    return true;
+}
 
-    const double vals[] = {
-        t,
-        row.r.x, row.r.y, row.r.z,
-        row.v.x, row.v.y, row.v.z,
-        row.a.x, row.a.y, row.a.z,
-        row.q.w, row.q.x, row.q.y, row.q.z,
-        row.w.x, row.w.y, row.w.z,
-        row.m, row.m_fuel, row.thrust,
-        row.g.x, row.g.y, row.g.z,
-        row.drag.x, row.drag.y, row.drag.z,
-        row.thrust_a.x, row.thrust_a.y, row.thrust_a.z,
-        row.a_spec.x, row.a_spec.y, row.a_spec.z,
-        row.altitude, row.mach, row.dyn_pressure, row.aoa,
-        row.z_cm, row.z_cp,
-        static_cast<double>(row.stage),
-        row.m_fuel_stage,
-    };
+/**
+ * @brief adds a column to the current row
+ * @param name column name in the header
+ * @param value
+ */
+void DataExport::add(const std::string& name, double value) {
+    if (!header_written) header += name + ',';
 
-    char buf[sizeof(vals) / sizeof(vals[0]) * 32];
-    char* p = buf;
-    for (double x : vals) {
-        p = std::to_chars(p, buf + sizeof(buf), x).ptr;
-        *p++ = ',';
+    char buf[32];
+    row.append(buf, std::to_chars(buf, buf + sizeof(buf), value).ptr);
+    row += ',';
+}
+
+/**
+ * @brief adds a column for each component of a vector
+ * @param name column name, before the x/y/z
+ * @param v
+ */
+void DataExport::add(const std::string& name, const Vec3& v) {
+    add(name + 'x', v.x);
+    add(name + 'y', v.y);
+    add(name + 'z', v.z);
+}
+
+/**
+ * @brief adds a column for each component of a quaternion
+ * @param name column name, before the w/x/y/z
+ * @param q
+ */
+void DataExport::add(const std::string& name, const Quat& q) {
+    add(name + 'w', q.w);
+    add(name + 'x', q.x);
+    add(name + 'y', q.y);
+    add(name + 'z', q.z);
+}
+
+/**
+ * @brief writes the row built by add() to the file
+ */
+void DataExport::end_row() {
+    if (!header_written) {
+        header.back() = '\n';
+        std::fwrite(header.data(), 1, header.size(), file);
+        header_written = true;
     }
-    p[-1] = '\n';
-
-    std::fwrite(buf, 1, p - buf, file);
+    row.back() = '\n';
+    std::fwrite(row.data(), 1, row.size(), file);
+    row.clear();
 }

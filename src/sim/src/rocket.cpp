@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <iostream>
+#include <string>
 
 /**
  * @brief
@@ -433,31 +434,83 @@ void Rocket::update_dynamics_6DoF_RK4(double current_time) {
     a_spec = rotate_by_quat(q_rocket.conjugate(), a - g_end);
 
     // log the end-of-step state if this rocket is tracking data
-    if (data_export) {
-        ExportRow row;
-        row.t            = t_end;
-        row.r            = r;
-        row.v            = v;
-        row.a            = a;
-        row.q            = q_rocket;
-        row.w            = w;
-        row.m            = m_end;
-        row.m_fuel       = m_fuel_current - fuel_end;
-        row.thrust       = thrust_accel.mag() * m_end;
-        row.g            = grav_accel;
-        row.drag         = drag_accel;
-        row.thrust_a     = thrust_accel;
-        row.a_spec       = a_spec;
-        row.altitude     = altitude;
-        row.mach         = mach;
-        row.dyn_pressure = dyn_pressure;
-        row.aoa          = aoa;
-        row.z_cm         = z_cm;
-        row.z_cp         = z_cp;
-        row.stage        = active_idx;
-        row.m_fuel_stage = s.m_fuel;
-        data_export->write_row(row);
+    if (data_export && data_export->due(t_end)) {
+        export_state(t_end, m_end, m_fuel_current - fuel_end, on_ground, drag_end.torque, prop_end.torque);
     }
+}
+
+void Rocket::export_state(double t, double m, double m_fuel, bool on_ground, const Vec3& M_aero, const Vec3& M_thrust) {
+    DataExport& d = *data_export;
+    const Stage& s = active_stage();
+
+    d.add("t", t);
+    d.add("r", r);
+    d.add("v", v);
+    d.add("a", a);
+    d.add("q", q_rocket);
+    d.add("w", w);
+    d.add("m", m);
+    d.add("m_fuel", m_fuel);
+    d.add("thrust", thrust_accel.mag() * m);
+    d.add("g", grav_accel);
+    d.add("drag", drag_accel);
+    d.add("thrust_a", thrust_accel);
+    d.add("a_spec_", a_spec);
+    d.add("altitude", altitude);
+    d.add("mach", mach);
+    d.add("dyn_pressure", dyn_pressure);
+    d.add("aoa", aoa);
+    d.add("z_cm", z_cm);
+    d.add("z_cp", z_cp);
+    d.add("stage", active_idx);
+    d.add("m_fuel_stage", s.m_fuel);
+
+    Vec3 up = eci_to_ecef(r, t).unit();
+    d.add("lat_deg", std::asin(std::clamp(up.z, -1.0, 1.0)) * consts::RAD_TO_DEG);
+    d.add("lon_deg", std::atan2(up.y, up.x) * consts::RAD_TO_DEG);
+    d.add("on_ground", on_ground);
+    d.add("exploded", exploded);
+
+    d.add("airspeed", airspeed);
+    d.add("air_density", air_density);
+    d.add("air_pressure", air_pressure);
+    d.add("speed_of_sound", speed_of_sound);
+    d.add("mu", mu);
+    d.add("Re", Re);
+    d.add("C_N", C_N);
+    d.add("C_A", C_A);
+
+    d.add("M_aero_", M_aero);
+    d.add("M_thrust_", M_thrust);
+    d.add("M_rcs_", calc_rcs_torque());
+
+    d.add("Ixx", I_body.m[0][0]);
+    d.add("Iyy", I_body.m[1][1]);
+    d.add("Izz", I_body.m[2][2]);
+    d.add("Ixy", -I_body.m[0][1]);
+    d.add("Ixz", -I_body.m[0][2]);
+    d.add("Iyz", -I_body.m[1][2]);
+
+    // engine
+    d.add("throttle", throttle);
+    d.add("burn_time", burn_time);
+    d.add("engine_locked", engine_locked);
+    d.add("gimbal_", q_engine);
+
+    d.add("imu_a", fc_sens.a_spec);
+    d.add("imu_w", fc_sens.w);
+    d.add("imu_g", fc_sens.g);
+    d.add("gimbal_cmd_", fc_cmd.gimbal);
+    d.add("rcs_on", rcs_active);
+    d.add("M_rcs_cmd_", fc_cmd.debug_rcs_moment);
+    d.add("F_debug_", fc_cmd.debug_apply_force);
+
+    int N = 0;
+    for (const Stage& st : props.stages) N = std::max(N, st.fins.N);
+    for (int i = 0; i < N; i++) d.add("delta" + std::to_string(i), s.fins.delta[i]);
+    for (int i = 0; i < N; i++) d.add("delta_cmd" + std::to_string(i), fc_cmd.fin_delta[i]);
+
+    d.end_row();
 }
 
 /**

@@ -6,33 +6,13 @@
 #include <cstdio>
 #include <string>
 
-// one CSV row of tracked flight data (vectors are ECI unless noted)
-struct ExportRow {
-    double t = 0;
-    Vec3 r, v, a;
-    Quat q;
-    Vec3 w;
-    double m = 0, m_fuel = 0, thrust = 0;
-    Vec3 g;           // gravitational acceleration
-    Vec3 drag;        // drag acceleration
-    Vec3 thrust_a;    // thrust acceleration
-    Vec3 a_spec;      // specific force, body frame
-    double altitude = 0;
-    double mach = 0;
-    double dyn_pressure = 0;
-    double aoa = 0;   // angle of attack (rad)
-    double z_cm = 0;  // CoM from the active stage's aft edge (m)
-    double z_cp = 0;  // CoP from the active stage's aft edge (m)
-    int stage = 0;    // active stage index
-    double m_fuel_stage = 0; // fuel remaining in the active stage (kg)
-};
-
-// opens a CSV on construction, writes a row per write_row call, and closes the file on destruction
+// opens a CSV on construction, and closes the file on destruction
+// to write a row: check due(), add() every column, then end_row()
 class DataExport {
     public:
 
-    // opens the file and writes the header row
-    // interval is the sim seconds between written rows (0 = write every call)
+    // opens the file
+    // interval is the sim seconds between written rows (0 = write every step)
     DataExport(const std::string& filename, double interval);
 
     // on death, flushes and closes the file
@@ -42,14 +22,26 @@ class DataExport {
     DataExport(const DataExport&) = delete;
     DataExport& operator=(const DataExport&) = delete;
 
-    // writes a new row to the CSV file containing tracked data
-    // call it every time step; rows that land before the next interval are skipped
-    void write_row(const ExportRow& row);
+    // true if a row should be written at this time, call it once every time step
+    bool due(double t);
+
+    // adds a column to the current row, vectors get one column per component (name + "x", ...)
+    // every row has to add the same columns in the same order
+    void add(const std::string& name, double value);
+    void add(const std::string& name, const Vec3& v);
+    void add(const std::string& name, const Quat& q);
+
+    // writes the finished row, and the header before the first one
+    void end_row();
 
     private:
 
     // the file the data is writing to (rows are buffered in memory and written in large chunks)
     FILE* file = nullptr;
+
+    std::string header; // column names, collected during the first row
+    bool header_written = false;
+    std::string row;    // the row being built
 
     double interval = 0.0; // sim seconds between rows
     double next_t = 0.0;   // sim time the next row is due
