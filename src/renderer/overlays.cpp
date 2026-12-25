@@ -20,6 +20,7 @@ constexpr RColor kDrag   = { 255, 140,  50, 255 };
 constexpr RColor kGround = { 215, 195, 160, 255 };
 constexpr double kMinG     = 0.05;   // weaker forces aren't shown
 constexpr double kMinSpeed = 1.0;    // m/s
+constexpr double kMinFinSize = 0.02;   // of the view, fins smaller than this aren't labelled
 
 } // namespace
 
@@ -207,6 +208,31 @@ void Overlays::DrawForces(const Scene& s) {
         label(rmath::add(a, d, unit * 2.2f), d, kVel, fmt("VEL %.0f M/S", v.mag()));
     }
     s.backend.DrawLines(lines_.data(), lines_.size(), kWidth, true);
+}
+
+void Overlays::DrawFins(const Scene& s) {
+    if (s.rockets.empty()) return;
+    const RocketSnapshot& r = s.rockets[s.primary];
+    const FinSet* f = movingFins(r);
+    if (!f) return;
+
+    const StageShape& st = r.stack.front();
+    const double y = st.geometry.radius + f->s;
+    const RVec3  o = s.view.at(r.r);
+    if (y * consts::M_TO_KM < kMinFinSize * s.Range(o)) return;
+
+    const RVec3  toEye = rmath::normalize(rmath::sub(s.cam.position, o));
+    const RVec3  right = rmath::normalize(rmath::cross(s.cam.up, toEye));
+    const double z     = r.cm_dist - r.length + st.length - f->x_f - 0.5 * f->c_r;   // from the CoM
+    for (int i = 0; i < f->N; i++) {
+        const double phi  = consts::TAU * i / f->N;
+        const Vec3   span = rotate_by_quat(r.q_rocket, { std::cos(phi), std::sin(phi), 0 });
+        const RVec3  out  = ViewSpace::dir(span);
+        const Vec3   tip  = r.r + rotate_by_quat(r.q_rocket, { 0, 0, z }) + span * y;
+        const bool   far_side = rmath::dot(out, toEye) < -0.3f;
+        s.backend.DrawLabel(s.view.at(tip), fmt("%d  %+.1f°", i, f->delta[i] * consts::RAD_TO_DEG),
+                            far_side ? kGray : kWhite, rmath::dot(out, right) < 0.0f);
+    }
 }
 
 }

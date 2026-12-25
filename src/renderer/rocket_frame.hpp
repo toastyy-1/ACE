@@ -13,6 +13,13 @@ namespace renderer {
 double bellLength(const RocketSnapshot& st);
 
 /**
+ * @brief the active stage's fins, if a flight controller can move them
+ * @param st the rocket
+ * @return the fins, or null if there are none, they are fixed, or the rocket has exploded
+ */
+const FinSet* movingFins(const RocketSnapshot& st);
+
+/**
  * @brief places a rocket in the scene for a backend to draw
  * @param st the rocket (ECEF)
  * @param view scene frame

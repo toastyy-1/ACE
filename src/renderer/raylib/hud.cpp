@@ -107,6 +107,7 @@ void DisplayHud::Draw(const HudFrame& hud, const HudView& v) {
         profile(hud, v);
         gimbal(hud, v);
     }
+    if (hud.show_fins) fins(hud, v);
     corner(hud, v);
     softKeys(hud, v);
 }
@@ -319,6 +320,34 @@ void DisplayHud::gimbal(const HudFrame& hud, const HudView& v) const {
     Text("Y", x + w - kInset - width(ys, kVal) - 20, ty + capDy, kCap, theme::kSelect);
 }
 
+void DisplayHud::fins(const HudFrame& hud, const HudView& v) const {
+    // One bar per fin, filled from the centre; the ends are delta_max.
+    if (hud.delta_deg.empty()) return;
+    const int w = kSideW, h = 40 + (int)hud.delta_deg.size() * kRow + kInset;
+    const int x = v.width - kMargin - 2 * w - 12, y = v.height - kKeysH - kMargin - h;
+    box(x, y, w, h, "FINS");
+    const char* range = fmt("±%g°", hud.delta_max_deg);
+    Text(range, x + w - kInset - width(range, kCap), y + 8, kCap, theme::kInactive);
+
+    const int left = x + kInset, right = x + w - kInset;
+    const int bx = left + 28, bw = right - width("+00.00°", kVal) - 12 - bx, bh = 16;
+    const float mid = bx + bw * 0.5f, half = bw * 0.5f - 2;
+    int ty = y + 40;
+    for (size_t i = 0; i < hud.delta_deg.size(); ++i) {
+        const double delta = hud.delta_deg[i];
+        const float  frac  = (float)std::clamp(delta / hud.delta_max_deg, -1.0, 1.0);
+        const int    by    = ty + 5;
+        Text(fmt("%zu", i), left, ty + kVal - kCap, kCap, theme::kSelect);
+        DrawRectangleLines(bx, by, bw, bh, rl(theme::kPrimary));
+        DrawRectangleRec({ frac < 0 ? mid + half * frac : mid, by + 2.0f, half * std::fabs(frac), bh - 4.0f },
+                         rl(std::fabs(frac) > 0.99f ? theme::kCaution : theme::kActive));
+        DrawLine((int)mid, by - 3, (int)mid, by + bh + 3, rl(theme::kPrimary));
+        const char* val = fmt("%+.2f°", delta);
+        Text(val, right - width(val, kVal), ty, kVal, theme::kPrimary);
+        ty += kRow;
+    }
+}
+
 void DisplayHud::softKeys(const HudFrame& hud, const HudView& v) const {
     // Labels along the bottom edge, one per number key; the ones switched on
     // are boxed.
@@ -327,7 +356,8 @@ void DisplayHud::softKeys(const HudFrame& hud, const HudView& v) const {
     DrawLine(0, y, v.width, y, rl(theme::kBorder));
 
     // Keys start on the screen margin, flush with the data block above them.
-    const int key = 136, gap = 10;
+    const int gap = 10, n = std::max<int>((int)hud.toggles.size(), 1);
+    const int key = std::min(136, (v.width - 2 * kMargin - (n - 1) * gap) / n);   // narrower on a small window
     int x = kMargin;
     for (const HudFrame::Toggle& t : hud.toggles) {
         std::string name = std::to_string(t.key) + " " + t.name;

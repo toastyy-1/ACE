@@ -100,12 +100,14 @@ void Renderer::drawFrame(double dt) {
     if (toggles_[kEffects].on)    effects_.Draw(s);
     drawRockets(s);
     if (toggles_[kForces].on)     overlays_.DrawForces(s);
+    if (toggles_[kFins].on)       overlays_.DrawFins(s);
     backend_.End3D();
 
     HudFrame hud = buildHud(s);
     for (size_t i = 0; i < std::size(toggles_); ++i) hud.toggles.push_back({ (int)i + 1, toggles_[i].name, toggles_[i].on });
     hud.show_telemetry = toggles_[kTelemetry].on;
     hud.show_labels    = toggles_[kLabels].on;
+    hud.show_fins      = toggles_[kFins].on;
     hud.view_name      = camera_.Name();
     if (!backend_.DrawHud(hud)) drawBasicHud(backend_, hud);
     backend_.EndFrame();

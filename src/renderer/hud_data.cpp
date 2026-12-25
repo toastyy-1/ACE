@@ -1,4 +1,5 @@
 #include "hud_data.hpp"
+#include "rocket_frame.hpp"
 #include "text.hpp"
 #include <algorithm>
 #include <cmath>
@@ -49,6 +50,11 @@ HudFrame buildHud(const Scene& s) {
     h.gimbal_x_deg = asinDeg(nozzle.x);
     h.gimbal_y_deg = asinDeg(nozzle.y);
     h.rates_dps    = r.w * consts::RAD_TO_DEG;
+
+    if (const FinSet* fins = movingFins(r)) {
+        for (int i = 0; i < fins->N; i++) h.delta_deg.push_back(fins->delta[i] * consts::RAD_TO_DEG);
+        h.delta_max_deg = fins->delta_max * consts::RAD_TO_DEG;
+    }
     return h;
 }
 
@@ -57,8 +63,8 @@ void drawBasicHud(RenderBackend& b, const HudFrame& hud) {
     const char* id = hud.primary >= 0 ? hud.rockets[hud.primary].label.c_str() : "--";
 
     if (hud.show_telemetry) {
-        struct Row { const char* label; std::string val; RColor c; };   // no value = section header
-        const std::vector<Row> rows = {
+        struct Row { std::string label, val; RColor c; };   // no value = section header
+        std::vector<Row> rows = {
             { "MISSION", "", kSkyBlue },
             { "Target ID",  fmt("%s  (%d/%d)", id, hud.primary + 1, (int)hud.rockets.size()), kYellow },
             { "MET",        fmt("T+ %7.1f s", hud.met), kWhite },
@@ -82,6 +88,11 @@ void drawBasicHud(RenderBackend& b, const HudFrame& hud) {
             { "Pitch rate", fmt("%+8.2f d/s", hud.rates_dps.x), kWhite },
             { "Yaw rate",   fmt("%+8.2f d/s", hud.rates_dps.y), kWhite },
         };
+        if (hud.show_fins && !hud.delta_deg.empty()) {
+            rows.push_back({ "FINS", "", kSkyBlue });
+            for (size_t i = 0; i < hud.delta_deg.size(); ++i)
+                rows.push_back({ fmt("Fin %zu", i), fmt("%+8.2f deg", hud.delta_deg[i]), kWhite });
+        }
         const int fs = 16, lh = 18, panelW = 340;
         int h = 20;
         for (const Row& r : rows) h += r.val.empty() ? lh + 6 : lh;
@@ -91,7 +102,7 @@ void drawBasicHud(RenderBackend& b, const HudFrame& hud) {
         for (const Row& r : rows) {
             const bool header = r.val.empty();
             if (header) y += 4;
-            b.DrawText(r.label, 10, y, fs, header ? kSkyBlue : kGray);
+            b.DrawText(r.label.c_str(), 10, y, fs, header ? kSkyBlue : kGray);
             if (!header) b.DrawText(r.val.c_str(), 165, y, fs, r.c);
             y += header ? lh + 2 : lh;
         }

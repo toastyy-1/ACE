@@ -113,6 +113,8 @@ struct HudFrame {
     double gimbal_deg = 0;            // total nozzle deflection
     double gimbal_x_deg = 0, gimbal_y_deg = 0;   // deflection toward body +X / +Y
     Vec3   rates_dps{};               // body roll / pitch / yaw rates
+    std::vector<double> delta_deg;    // deflection of each fin without cant, empty if the active stage has none that move
+    double delta_max_deg = 0;
 
     const FlightRecord* record = nullptr;   // its events and flight profile
     const char* view_name = "";             // camera mode
@@ -122,6 +124,7 @@ struct HudFrame {
     std::vector<Toggle> toggles;
     bool show_telemetry = true;
     bool show_labels    = true;
+    bool show_fins      = true;
 };
 
 // Everything needed to draw the Earth for one frame. The backend owns the mesh,

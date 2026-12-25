@@ -8,6 +8,12 @@ double bellLength(const RocketSnapshot& st) {
     return 3.0 * (st.stack.empty() ? st.radius : st.stack.front().geometry.radius);
 }
 
+const FinSet* movingFins(const RocketSnapshot& st) {
+    if (st.exploded || st.stack.empty()) return nullptr;
+    const FinSet& f = st.stack.front().fins;
+    return f.N > 0 && f.delta_max > 0 ? &f : nullptr;
+}
+
 /**
  * @brief places every fin on the rocket, each turned about the middle of its root chord
  * @param st the rocket
