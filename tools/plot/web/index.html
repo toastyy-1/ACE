@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ACE plots</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="bar">
+    <details id="files"><summary></summary><div class="menu"></div></details>
+    <div class="field">
+      <input id="command" spellcheck="false" autocomplete="off" aria-label="New plot"
+             placeholder="Plot something:  mach vs altitude     or define a channel:  q_kpa = dyn_pressure/1000 [kPa]">
+    </div>
+    <button id="events" title="Show or hide staging, max q and other markers (taken from the first file)">Events</button>
+    <button id="reset" title="Undo all zooming">Reset zoom</button>
+    <button id="help">Help</button>
+  </div>
+  <div class="bar">
+    <nav id="views" aria-label="Views"></nav>
+    <button id="revert" title="Go back to the saved version of this view">Revert</button>
+    <button id="save" title="Save the plots shown as a view">Save view</button>
+    <button id="delete" title="Delete this view from plots.json">Delete view</button>
+  </div>
+</header>
+<div id="message" role="alert" hidden></div>
+<main>
+  <aside>
+    <input id="search" type="search" placeholder="Search channels" aria-label="Search channels">
+    <p class="hint">Click a name to add it to the outlined plot, or <b>x</b> to use it as the x axis.</p>
+    <div id="channels"></div>
+  </aside>
+  <section id="charts"></section>
+</main>
+<dialog id="helpbox">
+  <h2>Plotting</h2>
+  <p>Every plot is one line of text. Type it in the top box, or edit the line under a plot's title.</p>
+  <table>
+    <tr><td><code>mach</code></td><td>over time</td></tr>
+    <tr><td><code>mach vs altitude</code></td><td>anything against anything</td></tr>
+    <tr><td><code>wx, wy, wz</code></td><td>several lines. Different units get their own panel</td></tr>
+    <tr><td><code>z_cm - z_cp as margin [m]</code></td><td>math, with an optional label and unit</td></tr>
+    <tr><td><code>Climb: ddt(altitude) [m/s]</code></td><td>with a title</td></tr>
+    <tr><td><code>q_kpa = dyn_pressure/1000 [kPa]</code></td><td>saves a new channel to use anywhere (top box only)</td></tr>
+  </table>
+  <h2>Mouse</h2>
+  <table>
+    <tr><td>Hover</td><td>shows the same moment on every plot</td></tr>
+    <tr><td>Drag</td><td>zooms. Plots with the same x axis zoom together</td></tr>
+    <tr><td>Double click</td><td>undoes the zoom</td></tr>
+    <tr><td>Click a legend entry</td><td>hides that line</td></tr>
+  </table>
+  <h2>Functions</h2>
+  <table id="functions"></table>
+  <p>Angles in the data are in radians. The plots show them in degrees (<code>display_units</code> in plots.json).</p>
+  <form method="dialog"><button>Close</button></form>
+</dialog>
+<script type="module" src="app.js"></script>
+</body>
+</html>

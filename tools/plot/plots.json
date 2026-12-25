@@ -1,0 +1,165 @@
+{
+  "views": {
+    "Overview": [
+      "Altitude: altitude",
+      "Speed: airspeed, climb_rate",
+      "Mach: mach",
+      "Dynamic pressure: dyn_pressure",
+      "Load factor: g_load",
+      "Thrust: thrust",
+      "Mass: m as total, m_fuel as fuel",
+      "Trajectory: altitude vs downrange"
+    ],
+    "Trajectory": [
+      "Trajectory: altitude vs downrange",
+      "Ground track: lat_deg vs lon_deg",
+      "Flight path angle: flight_path_angle",
+      "Downrange: downrange",
+      "Velocity (ECI): vx, vy, vz",
+      "Acceleration (ECI): ax, ay, az",
+      "Mach over altitude: mach vs altitude",
+      "Position (ECI): rx, ry, rz"
+    ],
+    "Attitude": [
+      "Pitch above the horizon: pitch, flight_path_angle",
+      "Angle of attack: aoa",
+      "Body rates: wx, wy, wz",
+      "Attitude quaternion: qw, qx, qy, qz"
+    ],
+    "Aerodynamics": [
+      "Dynamic pressure: dyn_pressure",
+      "Mach: mach",
+      "Angle of attack: aoa",
+      "Coefficients: C_A, C_N",
+      "Stability, from the aft edge: z_cm, z_cp",
+      "Static margin: static_margin",
+      "Aerodynamic moment: M_aero_x, M_aero_y, M_aero_z",
+      "Axial coefficient over Mach: C_A vs mach"
+    ],
+    "Propulsion": [
+      "Thrust: thrust",
+      "Thrust to weight: thrust_to_weight",
+      "Throttle: throttle",
+      "Fuel: m_fuel as all stages, m_fuel_stage as active stage",
+      "Gimbal angle: gimbal_angle, gimbal_cmd_angle as commanded",
+      "Thrust moment: M_thrust_x, M_thrust_y, M_thrust_z"
+    ],
+    "Control": [
+      "Fin deflection: delta0, delta1, delta2, delta3",
+      "Fin commands: delta_cmd0, delta_cmd1, delta_cmd2, delta_cmd3",
+      "Gimbal angle: gimbal_angle, gimbal_cmd_angle as commanded",
+      "Body rates: wx, wy, wz",
+      "Moments about body x: M_aero_x as aero, M_thrust_x as thrust, M_rcs_x as RCS",
+      "Moments about body y: M_aero_y as aero, M_thrust_y as thrust, M_rcs_y as RCS",
+      "Moments about body z (roll): M_aero_z as aero, M_thrust_z as thrust, M_rcs_z as RCS",
+      "RCS on: rcs_on"
+    ],
+    "Forces": [
+      "Accelerations: thrust_accel as thrust, aero_accel as aero, gravity",
+      "Specific force (body): a_spec_x, a_spec_y, a_spec_z",
+      "Gravity (ECI): gx, gy, gz",
+      "Aero acceleration (ECI): dragx, dragy, dragz",
+      "Thrust acceleration (ECI): thrust_ax, thrust_ay, thrust_az"
+    ],
+    "Sensors": [
+      "IMU specific force: imu_ax, imu_ay, imu_az",
+      "Specific force error: imu_ax - a_spec_x as x, imu_ay - a_spec_y as y, imu_az - a_spec_z as z",
+      "IMU body rates: imu_wx, imu_wy, imu_wz",
+      "Body rate error: imu_wx - wx as x, imu_wy - wy as y, imu_wz - wz as z"
+    ]
+  },
+  "channels": {
+    "downrange": "2*6378137*asin(sqrt(sin(rad(lat_deg - first(lat_deg))/2)^2 + cos(rad(lat_deg))*cos(rad(first(lat_deg)))*sin(rad(lon_deg - first(lon_deg))/2)^2)) [m]",
+    "speed_eci": "norm(vx, vy, vz)",
+    "climb_rate": "(rx*vx + ry*vy + rz*vz)/norm(rx, ry, rz) [m/s]",
+    "flight_path_angle": "asin(climb_rate/airspeed)",
+    "pitch": "asin((2*(qx*qz + qw*qy)*rx + 2*(qy*qz - qw*qx)*ry + (1 - 2*(qx^2 + qy^2))*rz)/norm(rx, ry, rz))",
+    "g_load": "norm(a_spec_x, a_spec_y, a_spec_z)/9.80665 [g]",
+    "gravity": "norm(gx, gy, gz)",
+    "aero_accel": "norm(dragx, dragy, dragz)",
+    "thrust_accel": "norm(thrust_ax, thrust_ay, thrust_az)",
+    "thrust_to_weight": "thrust/(m*gravity)",
+    "static_margin": "z_cm - z_cp",
+    "gimbal_angle": "2*asin(norm(gimbal_x, gimbal_y, gimbal_z)) [rad]",
+    "gimbal_cmd_angle": "2*asin(norm(gimbal_cmd_x, gimbal_cmd_y, gimbal_cmd_z)) [rad]"
+  },
+  "events": {
+    "ignition": "thrust > 0",
+    "burnout": "thrust == 0",
+    "liftoff": "on_ground == 0",
+    "staging": "stage",
+    "max q": "(dyn_pressure == peak(dyn_pressure))*(t < last(t))",
+    "touchdown": "on_ground",
+    "exploded": "exploded"
+  },
+  "display_units": {
+    "rad": "deg",
+    "rad/s": "deg/s"
+  },
+  "columns": {
+    "Flight": {
+      "t": "sim time [s]",
+      "altitude": "height above the ground [m]",
+      "airspeed": "speed relative to the air [m/s]",
+      "mach": "Mach number",
+      "dyn_pressure": "dynamic pressure [Pa]",
+      "aoa": "angle of attack [rad]",
+      "lat_deg lon_deg": "position over the ground [deg]",
+      "stage": "active stage, from 0",
+      "on_ground exploded": "1 when true"
+    },
+    "Motion": {
+      "rx ry rz": "position, ECI [m]",
+      "vx vy vz": "velocity, ECI [m/s]",
+      "ax ay az": "acceleration, ECI [m/s²]",
+      "qw qx qy qz": "attitude, body to ECI",
+      "wx wy wz": "angular velocity, body [rad/s]",
+      "a_spec_*": "specific force, body [m/s²]",
+      "gx gy gz": "gravity, ECI [m/s²]",
+      "drag*": "aerodynamic acceleration, ECI [m/s²]",
+      "thrust_a*": "thrust acceleration, ECI [m/s²]"
+    },
+    "Mass": {
+      "m": "total mass [kg]",
+      "m_fuel": "fuel, all stages [kg]",
+      "m_fuel_stage": "fuel, active stage [kg]",
+      "z_cm": "center of mass, from the active stage's aft edge [m]",
+      "z_cp": "center of pressure, from the active stage's aft edge [m]",
+      "I*": "inertia, body [kg m²]"
+    },
+    "Air": {
+      "air_density": "[kg/m³]",
+      "air_pressure": "[Pa]",
+      "speed_of_sound": "[m/s]",
+      "mu": "dynamic viscosity [Pa s]",
+      "Re": "Reynolds number over the vehicle length",
+      "C_N": "normal force coefficient",
+      "C_A": "axial force coefficient"
+    },
+    "Engine": {
+      "thrust": "[N]",
+      "throttle": "fraction of the thrust curve",
+      "burn_time": "time since ignition [s]",
+      "engine_locked": "1 when true",
+      "gimbal_cmd_*": "commanded nozzle deflection, quaternion",
+      "gimbal_*": "nozzle deflection, quaternion"
+    },
+    "Moments": {
+      "M_rcs_cmd_*": "commanded RCS moment, body [N m]",
+      "M_aero_*": "aerodynamic moment, body [N m]",
+      "M_thrust_*": "thrust moment, body [N m]",
+      "M_rcs_*": "RCS moment, body [N m]",
+      "rcs_on": "1 when true",
+      "F_debug_*": "debug force from the controller"
+    },
+    "Fins": {
+      "delta_cmd*": "commanded fin deflection [rad]",
+      "delta*": "fin deflection, without the cant [rad]"
+    },
+    "IMU": {
+      "imu_a*": "measured specific force, body [m/s²]",
+      "imu_w*": "measured angular velocity, body [rad/s]",
+      "imu_g*": "gravity given to the controller [m/s²]"
+    }
+  }
+}
