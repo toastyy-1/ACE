@@ -35,9 +35,20 @@ print("ENGINE_CUTOFF", flush=True)
 names = re.findall(r"- name: (\S+)", text)
 if len(names) > 1:
     print(f"COLLISION at t = 50.00 s: {names[0]} hit {names[1]} at 5.0 m/s", flush=True)
+wanted = re.search(r"^ +export_columns: \[(.*)\]", text, re.M)
+wanted = wanted and wanted[1].split(", ")
+class Csv:  # only writes the export_columns, like the sim
+    def __init__(self, file):
+        self.file, self.keep = file, None
+    def write(self, line):
+        cells = line.strip().split(",")
+        if self.keep is None:
+            self.keep = [not wanted or c in wanted or c[:-1] in wanted for c in cells]
+        self.file.write(",".join(c for c, keep in zip(cells, self.keep) if keep) + "\n")
 for name, tracked in zip(names, re.findall(r"track_data: (\w+)", text)):
     if tracked == "true":
-        with open(f"data/{name}.csv", "w") as f:
+        with open(f"data/{name}.csv", "w") as file:
+            f = Csv(file)
             f.write("t,altitude,airspeed,mach,dyn_pressure,rx,ry,rz,vx,vy,vz,lat_deg,lon_deg,on_ground,stage,exploded\n")
             for t in range(1, 100):
                 h, v = 2e5 / mass * t * (100 - t), 2e5 / mass * (100 - 2 * t)
@@ -113,7 +124,7 @@ class Pages(unittest.TestCase):
         self.wait(lambda: self.browser.find_element(By.ID, "setup").get_attribute("value"))
 
     def wait(self, condition, seconds=10):
-        return WebDriverWait(self.browser, seconds, 0.05, (WebDriverException,)).until(lambda _: condition())
+        return WebDriverWait(self.browser, seconds, 0.05, (WebDriverException, StopIteration)).until(lambda _: condition())
 
     def find(self, css):
         """The first visible match."""
@@ -244,6 +255,77 @@ class Pages(unittest.TestCase):
         self.wait(lambda: "12 of 12 samples" in self.find("#analysis").text)
         self.wait(lambda: self.visible("#analysis .batch canvas") >= 6)
         self.assertIn("Max altitude", self.find("#analysis .batch table").text)
+
+    def columns_box(self, name):
+        return self.wait(lambda: next(e for e in self.browser.find_elements(By.CSS_SELECTOR, ".columnsdialog label") if e.text == name)
+                         .find_element(By.TAG_NAME, "input"))
+
+    def only(self, *names):
+        """Unchecks everything in the columns dialog but these."""
+        self.find(".columnsdialog")
+        for label in [e.text for e in self.browser.find_elements(By.CSS_SELECTOR, ".columnsdialog .checks label")]:
+            box = self.columns_box(label)
+            if box.is_selected() and box.is_enabled():
+                box.click()
+        for name in names:
+            self.columns_box(name).click()
+
+    def test_columns_of_a_rocket(self):
+        self.duplicate_example("fewer")
+        button = self.field("Columns")
+        self.assertEqual(button.text, "all")
+        button.click()
+        self.only("mach")
+        self.assertIn("2 of 94", self.find(".columnsdialog").text)
+        self.columns_box("Trajectory").click()
+        self.assertTrue(self.columns_box("r").is_selected())
+        self.columns_box("Attitude").click()
+        self.columns_box("Trajectory").click()  # leaves what Attitude needs
+        self.assertEqual([self.columns_box(n).is_selected() for n in ("r", "airspeed", "lat_deg", "t", "Attitude")], [True, True, False, True, True])
+        self.click("Done", ".columnsdialog")
+        self.assertEqual(button.text, "16 columns")
+        self.click("Save", "#setupbar")
+        self.wait(lambda: "export_columns: [t, airspeed, aoa, r, v, q, w]" in self.yaml("fewer"))
+        button = self.field("Columns")
+        button.click()
+        self.click("All", ".columnsdialog")
+        self.click("Done", ".columnsdialog")
+        self.assertEqual(button.text, "all")
+        self.click("Save", "#setupbar")
+        self.wait(lambda: not re.search(r"^ +export_columns", self.yaml("fewer"), re.M))
+
+    def test_columns_of_a_run(self):
+        self.duplicate_example("small")
+        self.open("sim/run")
+        self.click("as in setup", ".runbox")
+        self.only("altitude", "airspeed")
+        self.click("Done", ".columnsdialog")
+        Select(self.find(".runbox select")).select_by_value("headless")
+        self.find(".runbox input[type=checkbox]").click()
+        self.assertIn("per minute of flight", self.find(".runbox").text)
+        self.click("Run", ".runbox")
+        self.wait(lambda: "finished" in self.find(".log").text)
+        folder = self.root / "data/runs" / self.newest_run()["id"]
+        self.assertEqual((folder / "data/rocket_1.csv").read_text().split("\n")[0], "t,altitude,airspeed")
+        self.click("Open in analysis")
+        self.wait(lambda: "mach was not exported for rocket_1" in self.find("#analysis .flight").text)
+
+    def test_columns_of_a_batch(self):
+        self.duplicate_example("thin")
+        self.open("sim/batch")
+        self.click("Add typical set")
+        self.type(self.field("Samples"), 3)
+        self.type(self.field("Stop at"), 100)
+        self.field("Columns").click()
+        self.only("altitude")
+        self.click("Done", ".columnsdialog")
+        self.wait(lambda: "these results stay empty: Max speed" in self.find("#sim .single > .runbox").text if self.visible("#sim .single > .runbox") else False)
+        self.open("sim/batch")  # the draft keeps them
+        self.wait(lambda: self.field("Columns").text == "2 columns")
+        self.click("Start 3 runs")
+        self.wait(lambda: "3 of 3" in self.find("#sim").text)
+        self.click("Open in analysis")
+        self.wait(lambda: "mach not exported" in self.find("#analysis .batch table").text)
 
     def test_theme(self):
         theme = lambda: self.browser.execute_script("return document.documentElement.dataset.theme")

@@ -60,6 +60,12 @@ th { font-weight: 600; color: var(--text-2); }
 td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 details > summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
 dialog { background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: 3px; max-width: 760px; }
+.columnsdialog { width: 760px; }
+.columnsdialog h2 { margin: 0; }
+.columnsdialog fieldset { border: 1px solid var(--line); margin: 0; }
+.columnsdialog .uses { margin: 10px 0; }
+.columnsdialog label { display: inline-block; margin-right: 12px; }
+.columnsdialog .checks { max-height: 46vh; margin-bottom: 10px; }
 
 .subtabs { gap: 4px; }
 .subtabs a { padding: 4px 12px; border: 1px solid var(--line); border-radius: 3px; background: var(--surface); color: inherit; text-decoration: none; }
@@ -73,6 +79,7 @@ dialog { background: var(--surface); color: var(--text); border: 1px solid var(-
 .key > .unit { color: var(--text-2); font-size: 12px; white-space: nowrap; }
 .key > input:not([type=checkbox]), .key > select { width: 100%; min-width: 0; }
 .key > input[type=checkbox] { justify-self: start; }
+.key > button { justify-self: start; }
 .key .vector { display: flex; gap: 4px; }
 .key .vector input { width: 100%; min-width: 0; }
 .key.set > label { font-weight: 600; }

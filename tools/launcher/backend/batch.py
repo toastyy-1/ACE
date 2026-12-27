@@ -12,16 +12,17 @@ from concurrent.futures import ThreadPoolExecutor, wait
 
 import numpy as np
 
-from . import csvdata, layout, runs, setups
+from . import analysis, columns, csvdata, layout, runs, setups
 from .layout import ApiError, check_name, read_json, run_dir, write_json, write_text
 
 KINDS = {"monte_carlo": "Monte Carlo", "sweep": "Sweep", "sensitivity": "Sensitivity study"}
 MAX_SAMPLES = 5000
 PREVIEW_ROWS = 50
 SAMPLE_LOG_LINES = 2000
-ROW_BYTES = 760        # about one row of one rocket in the .npy file, the CSV isn't kept
+VALUE_BYTES = 8        # in the .npy file, the CSV isn't kept
 LARGE_BATCH = 5e9      # bytes, more than this gets a warning
 LOG_EVERY = 10.0       # seconds between progress lines
+NAMED = 4              # results listed in a warning
 IMU_SEED = "imu.seed"
 
 # ---------------------------------------------------------------------------
@@ -173,6 +174,11 @@ def check(definition, known):
         problems.append("Set a stop time above 0, otherwise the samples never end")
     if not is_number(interval) or interval < 0:
         problems.append("The export interval can't be negative")
+    names = definition.get("export_columns")
+    if names is not None and not columns.is_list(names):
+        problems.append("The columns have to be a list of names")
+    elif names and (wrong := columns.unknown(names)):
+        problems.append(f"The sim has no column {', '.join(wrong)}")
     if kind == "monte_carlo":
         if not isinstance(definition.get("samples"), int) or definition["samples"] < 1:
             problems.append("Set the number of samples")
@@ -216,12 +222,23 @@ def find_warnings(definition, samples, config, known):
         bad = [reason for v in values if (reason := out_of_limits(path, v))]
         if bad:
             warnings.append(f"{name} is {bad[0]} in {len(bad)} of {len(samples)} samples")
-    rockets = config["rocket"].get("rockets") or []
+    rockets = [r for r in config["rocket"].get("rockets") or [] if isinstance(r, dict)]
     step = max(definition.get("export_interval", 1.0), config["sim"].get("time_step") or 0.01)
-    size = definition["max_time"] / step * ROW_BYTES * len(rockets) * len(samples)
+    exported = [columns.exported(r, definition.get("export_columns")) for r in rockets]
+    size = definition["max_time"] / step * VALUE_BYTES * sum(map(len, exported)) * len(samples)
     if size > LARGE_BATCH:
-        warnings.append(f"This can write up to {size / 1e9:.0f} GB. A longer export interval makes it smaller")
+        warnings.append(f"This can write up to {size / 1e9:.0f} GB. A longer export interval or fewer columns make it smaller")
+    if empty := empty_results(rockets, exported):
+        more = f" and {len(empty) - NAMED} more" if len(empty) > NAMED else ""
+        warnings.append(f"Without the columns they need, these results stay empty: {', '.join(empty[:NAMED])}{more}")
     return warnings
+
+
+def empty_results(rockets, exported):
+    """Names of the metrics that can't be computed for some rocket, because it doesn't export a column they need."""
+    defs = analysis.definitions()
+    needs = {name: defs.needs(m["expr"]) for name, m in defs.metrics.items() if len(rockets) > 1 or not defs.uses_pairs(m["expr"])}
+    return [name for name, need in needs.items() if any(need & columns.available(r) - have for r, have in zip(rockets, exported))]
 
 
 def plan(setup, definition):
@@ -250,6 +267,8 @@ def fixed_values(definition, config):
     for i in range(len(config["rocket"].get("rockets") or [])):
         values[f"rocket.rockets.{i}.track_data"] = True
         values[f"rocket.rockets.{i}.export_interval"] = definition.get("export_interval", 1.0)
+        if definition.get("export_columns"):
+            values[f"rocket.rockets.{i}.export_columns"] = definition["export_columns"]
     return values
 
 

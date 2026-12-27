@@ -163,6 +163,7 @@ function choices() {
     controller: controllers,
     curve: curves.map(c => ({ value: c.file, label: curveName(c.file) })),
     vehicle: rockets().filter(r => r !== rocket() && r.name).map(r => ({ value: r.name, label: r.name })),
+    columns: { rockets: () => [rocket()] },
   };
 }
 
@@ -220,6 +221,7 @@ function groupBox(group, target, base, { facts, onEdit }) {
       ? field({ ...key, type: "choice", options: STARTS }, { _start: startOf(target) }, { ...options, onChange: () => { setStart(target, el.querySelector("select").value); onEdit(key); } })
       : field(key, target, { ...options, choices: lists[key.type] });
     el.dataset.path = `${base}.${key.key}`;
+    if (key.type === "columns") live.push(() => el.querySelector("button").show()); // the fins count too
     return el;
   }));
   const extra = present && group.keys.some(k => k.type === "curve") ? curvePanel(target) : null;

@@ -5,7 +5,7 @@ import math
 import os
 import re
 
-from . import layout, vehicle
+from . import columns, layout, vehicle
 from .layout import read_json
 from .yamledit import is_number
 
@@ -145,6 +145,8 @@ def key_problem(key, value):
     if kind == "vector":
         ok = isinstance(value, list) and len(value) == key["size"] and all(map(is_number, value))
         return None if ok else f"needs {key['size']} numbers"
+    if kind == "columns":
+        return None if columns.is_list(value) else "has to be a list of column names"
     if kind == "bool":
         return None if isinstance(value, bool) else "has to be true or false"
     if kind in ("number", "integer"):
@@ -242,6 +244,9 @@ def check_rocket(path, rocket, names, name, add):
     inertia = rocket.get("inertia_kg_m2")
     if isinstance(inertia, list) and len(inertia) == 6 and all(map(is_number, inertia)) and min(inertia[:3]) <= 0:
         add("error", f"{path}.inertia_kg_m2", "Fixed inertia: Ixx, Iyy and Izz have to be above 0")
+    wanted = rocket.get("export_columns")
+    if columns.is_list(wanted) and (wrong := columns.unknown(wanted)):
+        add("warn", f"{path}.export_columns", f"Columns: the sim has no {', '.join(wrong)}")
     target = rocket.get("target_vehicle")
     if isinstance(target, str) and target:
         i = int(path.rsplit(".", 1)[1])

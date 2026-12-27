@@ -12,7 +12,7 @@ import numpy as np
 from ruamel.yaml import YAML
 from ruamel.yaml.error import YAMLError
 
-from . import csvdata, layout, runs, setups
+from . import columns, csvdata, layout, runs, setups
 from .dataset import SEPARATION, Dataset, Definitions, Pair
 from .expr import FUNCTIONS, NAME, ExprError, compile_expr, names_in, parse_item, parse_spec
 from .layout import DATA, DEFINITIONS, ApiError, read_json, run_dir, write_json
@@ -82,6 +82,26 @@ def get_plots(request):
     return {**definitions().config, "functions": {name: f[3] for name, f in FUNCTIONS.items()}}
 
 
+def get_columns(request):
+    """What the sim can export, and which of it every view and the batch results need."""
+    defs = definitions()
+
+    def need(texts):
+        found = {"t"}.union(*map(defs.needs, texts))
+        return [c for entry in columns.catalog() if found.intersection(entry["columns"]) for c in entry["columns"]]  # whole vectors
+
+    uses = {}
+    for name, specs in defs.views.items():
+        try:
+            parsed = [parse_spec(spec) for spec in specs]
+        except ExprError:
+            continue
+        uses[name] = need(item.expr for spec in parsed for item in (*spec.ys, spec.x))
+    uses["Event markers"] = need(defs.events.values())
+    uses["Batch results"] = need([*(m["expr"] for m in defs.metrics.values()), "lat_deg + lon_deg + on_ground"])  # and the landing dispersion
+    return {"columns": columns.catalog(), "uses": [{"name": name, "columns": found} for name, found in uses.items()]}
+
+
 def check_entry(defs, section, name, value):
     """Raises ApiError if an entry can't go into plots.json."""
     if section == "views":
@@ -93,10 +113,10 @@ def check_entry(defs, section, name, value):
         raise ApiError("the expression is missing")
     compile_expr(parse_item(expr).expr)
     if section == "channels":
-        columns = {n for group in defs.config.get("columns", {}).values() for names in group for n in names.split()}
+        taken = {n for group in defs.config.get("columns", {}).values() for names in group for n in names.split()}
         if not NAME.fullmatch(name):
             raise ApiError(f'"{name}" can\'t be a channel name, use letters, digits and _')
-        if name in FUNCTIONS or name in SEPARATION or name in columns or name == "pi":
+        if name in FUNCTIONS or name in SEPARATION or name in taken or name == "pi":
             raise ApiError(f'"{name}" is already a column or function, pick another name')
         check_loops({**defs.channels, name: expr}, name)
 
@@ -632,17 +652,28 @@ def number_or_nan(value):
     return float(value) if type(value) in (int, float) else np.nan
 
 
+def not_exported(batch, rocket):
+    """CSV columns the sim could have written for this batch, but wasn't asked to."""
+    try:
+        names = read_table(batch.file(batch.done[0], rocket), rocket, True).names if batch.done else columns.every_column()
+    except ApiError:
+        return set()
+    return {c for c in columns.every_column().difference(names) if not columns.is_fin(c)}
+
+
 def batch_columns(batch, rocket, names=None):
     """Columns of the table with their values, one per finished sample. All of them, or only those named."""
     defs = definitions()
-    columns = [{**p, "kind": "parameter", "help": "", "data": np.array([number_or_nan(s["values"].get(p["name"])) for s in batch.done])}
-               for p in batch.parameters if names is None or p["name"] in names]
+    found = [{**p, "kind": "parameter", "help": "", "data": np.array([number_or_nan(s["values"].get(p["name"])) for s in batch.done])}
+             for p in batch.parameters if names is None or p["name"] in names]
     metrics = {name: m for name, m in defs.metrics.items() if (names is None or name in names) and not (batch.alone and defs.uses_pairs(m["expr"]))}
     values, units = sample_values(batch, rocket, [m["expr"] for m in metrics.values()])
+    left_out = not_exported(batch, rocket)
     for i, (name, m) in enumerate(metrics.items()):
         plain = {"plain": True} if defs.uses_pairs(m["expr"]) else {}
-        columns.append({"name": name, "label": name, "unit": units[i], "kind": "metric", "help": m.get("help", ""), "share": bool(m.get("share")), **plain, "data": values[:, i]})
-    return columns
+        found.append({"name": name, "label": name, "unit": units[i], "kind": "metric", "help": m.get("help", ""),
+                      "missing": sorted(defs.needs(m["expr"]) & left_out), "share": bool(m.get("share")), **plain, "data": values[:, i]})
+    return found
 
 
 def one_column(request):
@@ -904,6 +935,7 @@ def post_dispersion(request):
 ROUTES = [
     ("GET", "/api/plots", get_plots),
     ("POST", "/api/plots", post_plots),
+    ("GET", "/api/columns", get_columns),
     ("GET", "/api/sources", get_sources),
     ("POST", "/api/channels", post_channels),
     ("POST", "/api/latest", post_latest),

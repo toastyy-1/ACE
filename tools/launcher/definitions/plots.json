@@ -221,10 +221,10 @@
       "ax ay az": "acceleration, ECI [m/s²]",
       "qw qx qy qz": "attitude, body to ECI",
       "wx wy wz": "angular velocity, body [rad/s]",
-      "a_spec_*": "specific force, body [m/s²]",
+      "a_spec_x a_spec_y a_spec_z": "specific force, body [m/s²]",
       "gx gy gz": "gravity, ECI [m/s²]",
-      "drag*": "aerodynamic acceleration, ECI [m/s²]",
-      "thrust_a*": "thrust acceleration, ECI [m/s²]"
+      "dragx dragy dragz": "aerodynamic acceleration, ECI [m/s²]",
+      "thrust_ax thrust_ay thrust_az": "thrust acceleration, ECI [m/s²]"
     },
     "Separation": {
       "sep": "distance between the centers of mass of two rockets [m]",
@@ -238,7 +238,7 @@
       "m_fuel_stage": "fuel, active stage [kg]",
       "z_cm": "center of mass, from the active stage's aft edge [m]",
       "z_cp": "center of pressure, from the active stage's aft edge [m]",
-      "I*": "inertia, body [kg m²]"
+      "Ixx Iyy Izz Ixy Ixz Iyz": "inertia, body [kg m²]"
     },
     "Air": {
       "air_density": "[kg/m³]",
@@ -254,25 +254,25 @@
       "throttle": "fraction of the thrust curve",
       "burn_time": "time since ignition [s]",
       "engine_locked": "1 when true",
-      "gimbal_cmd_*": "commanded nozzle deflection, quaternion",
-      "gimbal_*": "nozzle deflection, quaternion"
+      "gimbal_cmd_w gimbal_cmd_x gimbal_cmd_y gimbal_cmd_z": "commanded nozzle deflection, quaternion",
+      "gimbal_w gimbal_x gimbal_y gimbal_z": "nozzle deflection, quaternion"
     },
     "Moments": {
-      "M_rcs_cmd_*": "commanded RCS moment, body [N m]",
-      "M_aero_*": "aerodynamic moment, body [N m]",
-      "M_thrust_*": "thrust moment, body [N m]",
-      "M_rcs_*": "RCS moment, body [N m]",
+      "M_rcs_cmd_x M_rcs_cmd_y M_rcs_cmd_z": "commanded RCS moment, body [N m]",
+      "M_aero_x M_aero_y M_aero_z": "aerodynamic moment, body [N m]",
+      "M_thrust_x M_thrust_y M_thrust_z": "thrust moment, body [N m]",
+      "M_rcs_x M_rcs_y M_rcs_z": "RCS moment, body [N m]",
       "rcs_on": "1 when true",
-      "F_debug_*": "debug force from the controller"
+      "F_debug_x F_debug_y F_debug_z": "debug force from the controller"
     },
     "Fins": {
-      "delta_cmd*": "commanded fin deflection [rad]",
-      "delta*": "fin deflection, without the cant [rad]"
+      "delta_cmd0 delta_cmd1 delta_cmd2 delta_cmd3 delta_cmd4 delta_cmd5 delta_cmd6 delta_cmd7": "commanded fin deflection [rad]",
+      "delta0 delta1 delta2 delta3 delta4 delta5 delta6 delta7": "fin deflection, without the cant [rad]"
     },
     "IMU": {
-      "imu_a*": "measured specific force, body [m/s²]",
-      "imu_w*": "measured angular velocity, body [rad/s]",
-      "imu_g*": "gravity given to the controller [m/s²]"
+      "imu_ax imu_ay imu_az": "measured specific force, body [m/s²]",
+      "imu_wx imu_wy imu_wz": "measured angular velocity, body [rad/s]",
+      "imu_gx imu_gy imu_gz": "gravity given to the controller [m/s²]"
     }
   }
 }

@@ -3,7 +3,8 @@
 import { h, api, attempt, debounce, ago } from "./ui.js";
 import { store, subscribe, changed } from "./store.js";
 import { form } from "./forms.js";
-import { openRun, poll, start, isActive, runUrl, analysisLink, runName, stateClass, duration, elapsed } from "./run_view.js";
+import { openRun, poll, start, isActive, runUrl, analysisLink, runName, stateClass, duration, elapsed, sizeText } from "./run_view.js";
+import { bytesPerMinute, columnsButton, CSV_BYTES } from "./columns.js";
 import * as batch from "./batch_form.js";
 
 const PROGRAMS = { raylib: "raylib window", headless: "headless, no window", bgfx: "bgfx window (experimental)" };
@@ -86,19 +87,21 @@ function initSingle(root) {
     program,
     label: h("input", { autocomplete: "off" }),
     interval: h("input", { placeholder: "as in setup", inputMode: "decimal", autocomplete: "off", oninput: redraw }),
+    columns: columnsButton(undefined, { rockets: () => store.config?.rocket?.rockets ?? [], inherit: true }),
     record: h("input", { type: "checkbox", onchange: redraw }),
     fast: h("input", { type: "checkbox", onchange: redraw }),
     button: h("button", { className: "primary", onclick: startSingle }, "Run"),
     notes: h("ul", { className: "plain" }),
     sim: h("div"), imu: h("div"),
   };
+  single.columns.addEventListener("change", redraw);
   const line = (label, input, unit = "") => h("label", { className: "line" }, h("span", {}, label), input, unit);
   root.append(h("div", { className: "single" },
     h("div", {},
       h("div", { className: "panel" }, h("h2", {}, "Sim settings"), single.sim),
       h("div", { className: "panel" }, h("h2", {}, "IMU error model"), single.imu)),
     h("div", { className: "panel runbox" }, h("h2", {}, "Run"),
-      line("Program", program), line("Label", single.label), line("Export every", single.interval, "s"),
+      line("Program", program), line("Label", single.label), line("Export every", single.interval, "s"), line("Columns", single.columns),
       h("label", {}, single.record, "Record all rockets"),
       h("label", { title: "No delay per step" }, single.fast, "Full speed"),
       h("div", { className: "row" }, single.button), single.notes)));
@@ -135,6 +138,10 @@ function warnings() {
   }
   if (!rockets.length) out.push(["bad", "No rockets"]);
   else if (!single.record.checked && !rockets.some(r => r.track_data)) out.push(["warn", "No rocket records data"]);
+  else if (!(interval < 0)) {
+    const recorded = rockets.filter(r => single.record.checked || r.track_data);
+    out.push(["dim", `${sizeText(bytesPerMinute(recorded, { interval, names: single.columns.names, step: time_step, bytes: CSV_BYTES }))} per minute of flight`]);
+  }
   const elsewhere = problems.filter(p => p.path.startsWith("rocket"));
   for (const p of problems) if (!elsewhere.includes(p)) out.push([p.level === "error" ? "bad" : "warn", p.text]);
   // the Rockets section shows these in full
@@ -156,6 +163,7 @@ async function startSingle() {
   (store.config.rocket?.rockets ?? []).forEach((_, i) => {
     if (single.record.checked) values[`rocket.rockets.${i}.track_data`] = true;
     if (interval !== undefined) values[`rocket.rockets.${i}.export_interval`] = interval;
+    if (single.columns.names) values[`rocket.rockets.${i}.export_columns`] = single.columns.names;
   });
   if (single.fast.checked) values["sim.step_delay"] = 0;
   single.button.disabled = true;
@@ -192,8 +200,6 @@ function makeRow(run) {
   const row = { run, el, box, label, cells, del };
   return row;
 }
-
-const sizeText = bytes => !Number.isFinite(bytes) ? "–" : bytes < 1e6 ? `${Math.ceil(bytes / 1e3)} kB` : bytes < 1e9 ? `${(bytes / 1e6).toFixed(1)} MB` : `${(bytes / 1e9).toFixed(2)} GB`;
 
 function drawList() {
   const ids = new Set(runs.map(r => r.id)), words = list.filter.value.trim().toLowerCase();

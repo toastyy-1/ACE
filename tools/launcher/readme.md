@@ -26,6 +26,10 @@ delta v and thrust to weight. `example` is read only, press *Duplicate…* to st
   never overwrites an old one. Flights of a batch are kept as `.npy` files, a third of the size of their CSVs. *Export
   CSVs* in the batch makes the CSVs again.
 
+*Columns* on a rocket, a single run or a batch chooses what goes into the flight data, by what you want to look at or
+column by column. Fewer columns and a longer *Export every* keep the files small, the *Run* box shows how small. A run
+or batch can use its own choice without changing the setup.
+
 **Analysis**
 - *Flight*: one or several flights over each other, saved views, own plots and channels, separation between rockets,
   with every closest approach and impact.
@@ -56,7 +60,8 @@ Angles are shown in degrees, but expressions work in the CSV's own units: write 
 | --- | --- |
 | a config key the sim now reads | one line in `definitions/config_keys.json` |
 | a view, channel or metric | in the page for yourself, `definitions/plots.json` for everyone |
-| an event marker or column unit | `definitions/plots.json` |
+| a column the sim now writes | `columns` in `definitions/plots.json` |
+| an event marker | `definitions/plots.json` |
 | a function for plots | `FUNCTIONS` in `backend/expr.py` |
 | a server request | a handler and a line in that module's `ROUTES` |
 | a section | a `web/<name>.js` with `init(root)`, a line in `web/app.js` and `web/index.html` |

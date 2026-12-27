@@ -3,7 +3,8 @@
 import { h, api, attempt, debounce, getPath, number } from "./ui.js";
 import { store, subscribe } from "./store.js";
 import { form, problemWith } from "./forms.js";
-import { start, shortLabel, sampleValue } from "./run_view.js";
+import { start, shortLabel, sampleValue, sizeText } from "./run_view.js";
+import { bytesPerMinute, BATCH_BYTES } from "./columns.js";
 
 const KINDS = {
   monte_carlo: ["Monte Carlo", "Everything varies at random at once"],
@@ -25,6 +26,7 @@ const settings = () => {
     ...definition.kind === "monte_carlo" ? monteCarlo : [],
     { key: "max_time", label: "Stop at", type: "number", unit: "s", above: 0, required: !(max_time > 0), help: "Sim time to stop at. Empty uses the setup's", ...max_time > 0 ? { default: max_time } : {} },
     { key: "export_interval", label: "Export every", type: "number", unit: "s", min: 0, required: true, help: "Sim time between rows. Larger keeps the files small" },
+    { key: "export_columns", label: "Columns", type: "columns" },
     { key: "workers", label: "Runs at once", type: "integer", min: 1, required: true, help: `This computer has ${cpus} processor cores` },
   ];
 };
@@ -33,6 +35,7 @@ let definition, cpus = 1, parameters = [], saved = [], selected = "";
 let ui, loaded = "", preview = null, previewNumber = 0, visible = false;
 
 const blank = () => ({ name: "", kind: "monte_carlo", samples: 100, seed: 1, sampling: "latin_hypercube", vary_imu_seed: true, export_interval: 1, workers: Math.max(1, cpus - 1), variations: [] });
+const rockets = () => store.config.rocket?.rockets ?? [];
 const setupUrl = what => `/api/setups/${encodeURIComponent(store.setup.name)}/${what}`;
 const parameter = path => parameters.find(p => p.path === path);
 /** The value in the open config, with its unsaved edits. */
@@ -170,7 +173,7 @@ const drawAdd = () => { ui.add.disabled = !ui.picker.selectedOptions.length; };
 /* ---------- settings, saved definitions, preview ---------- */
 
 function drawSettings() {
-  ui.settings.replaceChildren(form(settings(), definition, { onChange: edited }));
+  ui.settings.replaceChildren(form(settings(), definition, { onChange: edited, choices: { columns: { rockets, inherit: true } } }));
 }
 
 function drawKind() {
@@ -248,6 +251,8 @@ function drawPreview() {
   const unsaved = store.dirty && !store.setup.readonly, count = preview?.count ?? 0;
   ui.start.textContent = `${unsaved ? "Save and start" : "Start"}${count ? ` ${count} runs` : ""}`;
   ui.problems.replaceChildren(...problems.map(t => h("li", { className: "bad" }, t)), ...(preview?.warnings ?? []).map(t => h("li", { className: "warn" }, t)));
+  const size = count * bytesPerMinute(rockets(), { interval: definition.export_interval, names: definition.export_columns, step: store.config.sim?.time_step, bytes: BATCH_BYTES });
+  if (count && !problems.length) ui.problems.append(h("li", { className: "dim" }, `${sizeText(size)} per minute of flight`));
   ui.count.textContent = count > (preview?.samples.length ?? 0) ? `${preview.samples.length} of ${count}` : "";
   ui.preview.hidden = isEmpty();
   ui.samples.classList.toggle("dim", !preview || unsaved); // it is made from the saved setup

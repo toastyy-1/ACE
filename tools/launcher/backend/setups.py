@@ -9,7 +9,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import layout, vehicle
+from . import columns, layout, vehicle
 from .checks import (controller_names, curve_files, curve_of, default_ephemeris, facts_of, find_problems, get, parse_curve, read_curve,
                      read_text, rocket_name, rockets_of, schema, section_keys, sections, stage_list)
 from .layout import ApiError, check_name, write_text
@@ -298,6 +298,8 @@ def snapshot(name, dest_dir, values, source_dir=None):
     for i, rocket in enumerate(rockets_of(config)):
         if isinstance(rocket, dict) and isinstance(rocket.get("fc"), str) and "/" in rocket["fc"]:
             rocket["fc"] = from_run_folder(rocket["fc"])
+        if isinstance(rocket, dict) and rocket.get("export_columns") and columns.is_list(rocket["export_columns"]):
+            rocket["export_columns"] = columns.for_rocket(rocket["export_columns"], rocket)
         for j, stage in enumerate(stage_list(rocket)):
             if not isinstance(stage, dict):
                 continue

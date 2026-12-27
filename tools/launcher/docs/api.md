@@ -9,7 +9,7 @@ reads what they write.
 | where | what |
 | --- | --- |
 | `definitions/config_keys.json` | every config key the forms know. A new key in the sim needs one line here |
-| `definitions/plots.json` | views, derived channels, metrics, event markers, column units |
+| `definitions/plots.json` | views, derived channels, metrics, event markers, every column of the sim with its unit |
 | `definitions/plots.local.json` | what the user saved in the page, goes over `plots.json`. `null` hides an entry of it. Not in git |
 | `backend/layout.py` | folders, names, `ApiError` |
 | `backend/server.py` | http, collects the `ROUTES` of the other modules |
@@ -19,6 +19,7 @@ reads what they write.
 | `backend/vehicle.py` | drawing and numbers of a rocket (mass, delta v, thrust to weight) |
 | `backend/runs.py` | builds and starts the sim, run folders, logs |
 | `backend/batch.py` | Monte Carlo, sweeps, sensitivity studies |
+| `backend/columns.py` | the columns the sim can export, and which of them a rocket does |
 | `backend/csvdata.py` | reads the sim's CSVs, also while they are being written |
 | `backend/expr.py` | the expression language of plots, channels and metrics |
 | `backend/dataset.py` | one flight or a pair of rockets, with derived channels and units |
@@ -26,6 +27,7 @@ reads what they write.
 | `web/app.js` | tabs and setup bar |
 | `web/theme.js` | light and dark, the colours are at the top of `web/style.css` |
 | `web/store.js` | the open setup and its unsaved edits |
+| `web/columns.js` | the button and dialog that choose the exported columns |
 | `web/ui.js`, `web/forms.js`, `web/chart.js` | helpers, inputs from `config_keys.json`, canvas plots |
 | `web/vehicle_view.js`, `web/curve_editor.js` | picture of a rocket, thrust curve plot and editor |
 | `web/rockets.js`, `web/sim.js`, `web/analysis.js` | the three sections |
@@ -140,6 +142,7 @@ Definition:
   "samples": 200, "seed": 1, "sampling": "random" | "latin_hypercube",   monte_carlo only
   "vary_imu_seed": true,                                                 monte_carlo only: another noise seed per sample
   "max_time": 600, "export_interval": 1.0, "workers": 3,
+  "export_columns": ["t", "altitude", "r"],                              optional, for all rockets. Without it as in the setup
   "variations": [...]
 }
 ```
@@ -151,6 +154,22 @@ Definition:
 | `sensitivity` | `{path, spread, relative}` | the nominal, then every path at minus and plus spread with the rest nominal |
 
 Every sample runs headless with `step_delay: 0` and `track_data: true` on all rockets.
+
+## Exported columns (`columns.py`)
+
+The sim writes the columns in a rocket's `export_columns`, any combination, and all of them without that key. Making
+sure the list is useful is the launcher's job:
+
+- `columns` in `plots.json` lists every column, one entry per vector. A vector's short name (`r` for `rx ry rz`) comes
+  from its entry. `tests/test_columns.py` compares the list with the sim's source.
+- `setups.snapshot` puts the list for a run in order: `t` is always in it, and fin columns are left out for a rocket
+  without fins. The setup's own file only changes when the user saves it.
+- `Definitions.needs(expression)` finds the columns behind an expression, through channels and separation.
+- A batch gets a warning for results that stay empty because a column they need is left out.
+
+`GET /api/columns` answers `{columns: [{name, group, help, columns}], uses: [{name, columns}]}`. `uses` has every view,
+the event markers and the batch results, with the CSV columns they need. The dialog ticks one when all of its columns
+are chosen, so nothing but the list itself is saved.
 
 ## Analysis (`csvdata.py`, `expr.py`, `analysis.py`)
 
@@ -192,8 +211,9 @@ path between the exported ones.
 
 Table: `{columns: [{name, label, unit, kind: "parameter"|"metric", help}], rows: [{sample, id, state, values: [..]}],
 stats: {<column name>: {n, mean, std, min, p05, p50, p95, max}}}`. Parameter columns are named by their path. Metrics
-are the expressions under `metrics` in `plots.json`, each reduced to its last value. One with `"share": true` is 0 or 1 per
-sample; its stats also have `hits`, `share`, `share_low` and `share_high`, in percent with a 95 % confidence range.
+are the expressions under `metrics` in `plots.json`, each reduced to its last value. Their `missing` lists the columns
+they need that weren't exported. One with `"share": true` is 0 or 1 per sample; its stats also have `hits`, `share`,
+`share_low` and `share_high`, in percent with a 95 % confidence range.
 
 ## Texts in the page
 

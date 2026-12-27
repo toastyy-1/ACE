@@ -1,6 +1,7 @@
 // page shell: tabs, the setup bar, and starting the three sections
 
 import { h, api, attempt, report } from "./ui.js";
+import { loadColumns } from "./columns.js";
 import { store, subscribe, loadSetups, openSetup, save, revert } from "./store.js";
 import * as rockets from "./rockets.js";
 import * as sim from "./sim.js";
@@ -69,7 +70,7 @@ addEventListener("hashchange", route);
 
 try {
   store.schema = await api("/api/schema");
-  await loadSetups();
+  await Promise.all([loadSetups(), loadColumns()]);
   subscribe(renderBar);
   for (const [id, section] of Object.entries(SECTIONS)) section.init($(id));
   const last = localStorage.getItem("setup");

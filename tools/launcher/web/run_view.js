@@ -25,6 +25,7 @@ export function duration(seconds) {
   if (whole < 60) return `${whole} s`;
   return min < 60 ? `${min} min ${whole % 60} s` : `${Math.floor(min / 60)} h ${min % 60} min`;
 }
+export const sizeText = bytes => !Number.isFinite(bytes) ? "–" : bytes < 1e6 ? `${Math.ceil(bytes / 1e3)} kB` : bytes < 1e9 ? `${(bytes / 1e6).toFixed(1)} MB` : `${(bytes / 1e9).toFixed(2)} GB`;
 export const elapsed = run => run.started ? (run.ended ?? Date.now() / 1000) - run.started : NaN;
 
 /** Calls fn, waits ms after its answer, and repeats until it returns false. Returns a function that stops it. */

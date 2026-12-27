@@ -72,7 +72,8 @@
     ]},
     {"group": "Data export", "keys": [
       {"key": "track_data", "label": "Export flight data", "type": "bool", "default": false},
-      {"key": "export_interval", "label": "Export every", "type": "number", "unit": "s", "default": 0.0, "min": 0, "placeholder": "every step"}
+      {"key": "export_interval", "label": "Export every", "type": "number", "unit": "s", "default": 0.0, "min": 0, "placeholder": "every step"},
+      {"key": "export_columns", "label": "Columns", "type": "columns"}
     ]}
   ],
   "stage": [

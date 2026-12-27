@@ -109,7 +109,8 @@ export function batchView(shared) {
       pick.setAttribute("aria-pressed", c.name === state.metric);
       const drop = Object.hasOwn(shared.plots.metrics ?? {}, c.name) && h("button", { className: "quiet drop", title: "Remove", ariaLabel: `Remove ${c.label}`, onclick: () => dropMetric(c.name) }, "✕");
       return h("tr", { className: c.name === state.metric ? "on" : "" }, h("td", {}, pick), h("td", { className: "dim" }, s.share === undefined ? unit : "%"),
-        s.share === undefined ? STATS.map(([key]) => h("td", { className: "num" }, number((s[key] ?? NaN) * k, 4)))
+        c.missing?.length && !s.n ? h("td", { colSpan: STATS.length, className: "dim" }, `${c.missing.length > 3 ? `${c.missing.length} columns` : c.missing.join(", ")} not exported`)
+          : s.share === undefined ? STATS.map(([key]) => h("td", { className: "num" }, number((s[key] ?? NaN) * k, 4)))
           : [h("td", { className: "num" }, number(s.share, 3)), h("td", { colSpan: STATS.length - 1, className: "dim", title: "95% confidence" }, `${s.hits} of ${s.n}, likely ${number(s.share_low, 2)} to ${number(s.share_high, 2)}%`)], h("td", { className: "num dim" }, s.n ?? 0), h("td", {}, drop || null));
     };
     const heading = text => h("tr", {}, h("th", { colSpan: STATS.length + 4 }, text));

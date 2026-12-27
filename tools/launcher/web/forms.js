@@ -1,6 +1,7 @@
 // builds inputs from definitions/config_keys.json
 
 import { h, getPath, setPath } from "./ui.js";
+import { columnsButton } from "./columns.js";
 
 let nextId = 0;
 const text = v => v === undefined || v === null ? "" : String(v);
@@ -39,7 +40,7 @@ const select = (options, value) => {
 /**
  * One labelled input for a key.
  *   target: object the value lives in, key.key is the path inside it
- *   options: {onChange(key), choices: list for controller, curve and vehicle keys, readonly}
+ *   options: {onChange(key), choices: list for controller, curve and vehicle keys, options of columnsButton for columns, readonly}
  * An empty box removes the key, so the sim uses its default, which shows as the placeholder.
  */
 export function field(key, target, options = {}) {
@@ -56,6 +57,9 @@ export function field(key, target, options = {}) {
   } else if (["controller", "curve", "vehicle"].includes(key.type)) {
     input = select([{ value: "", label: key.required ? "choose…" : "none" }, ...(options.choices ?? [])], text(value));
     read = () => input.value || undefined;
+  } else if (key.type === "columns") {
+    input = columnsButton(value, options.choices);
+    read = () => input.names;
   } else if (key.type === "vector") {
     const parts = Array.from({ length: key.size }, (_, i) => h("input", {
       value: text(value?.[i]), placeholder: key.default ? String(key.default[i]) : key.parts?.[i] ?? "", inputMode: "decimal", autocomplete: "off",
@@ -83,7 +87,7 @@ export function field(key, target, options = {}) {
     for (const b of boxes) b.setAttribute("aria-invalid", problem !== "");
     el.title = problem ? `${key.label} ${problem}` : key.help ?? "";
   };
-  input.addEventListener(["bool", "choice", "controller", "curve", "vehicle"].includes(key.type) ? "change" : "input", () => {
+  input.addEventListener(["bool", "choice", "controller", "curve", "vehicle", "columns"].includes(key.type) ? "change" : "input", () => {
     setPath(target, key.key, read());
     show();
     options.onChange?.(key);

@@ -6,9 +6,12 @@ from threading import RLock
 
 import numpy as np
 
+from . import columns
 from .expr import ExprError, compile_expr, names_in, parse_item
 
 SEPARATION = ("sep", "sep_rate", "v_rel", "impact")  # channels that need two rockets
+STATE = ("t", "rx", "ry", "rz", "vx", "vy", "vz")
+PAIR_COLUMNS = (*STATE, "altitude", "on_ground")
 CURVE_POINTS = 20       # extra rows on each side of a closest approach
 MAX_CURVES = 500        # only the nearest approaches get them
 FACTORS = {("rad", "deg"): 180 / np.pi, ("deg", "rad"): np.pi / 180,
@@ -46,6 +49,18 @@ class Definitions:
             if name in self.channels and name not in seen and self.find_pairs(self.channels[name], seen | {name}):
                 return True
         return False
+
+    def needs(self, text, seen=frozenset()):
+        """The CSV columns an expression is computed from, also through channels and between rockets."""
+        found = set()
+        for name in names_in(text):
+            if name in SEPARATION:
+                found.update(PAIR_COLUMNS)
+            elif name in columns.every_column():
+                found.add(name)
+            elif name in self.channels and name not in seen:
+                found |= self.needs(self.channels[name], seen | {name})
+        return found
 
     def display(self, unit):
         """Returns the unit to show and the factor to get there."""
@@ -94,6 +109,8 @@ class Dataset:
                 self.busy.discard(name)
         if name in self.constants:
             return np.float64(self.constants[name]), None
+        if name in columns.every_column() and not columns.is_fin(name):
+            raise ExprError(f"{name} was not exported for {self.name}")
         raise ExprError(f'no "{name}" in {self.name}')
 
     def eval(self, text):
@@ -136,9 +153,6 @@ class Dataset:
 
 
 # ---- two rockets ----
-
-STATE = ("t", "rx", "ry", "rz", "vx", "vy", "vz")
-
 
 class Trajectory:
     """Position and velocity between rows. Cubic, so it stays accurate even if they are seconds apart."""
@@ -184,7 +198,7 @@ class Pair(Dataset):
         self.a, self.b = a, b
         for d in (a, b):
             if missing := [n for n in STATE if d.column(n) is None]:
-                raise ExprError(f"{d.name} has no {', '.join(missing)}")
+                raise ExprError(f"{', '.join(missing)} not exported for {d.name}")
         no_overlap = ExprError(f"{a.name} and {b.name} have no time in common")
         if min(a.rows, b.rows) < 2:
             raise no_overlap
