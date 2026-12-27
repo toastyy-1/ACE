@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>ACE launcher</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="rockets.css">
+  <link rel="stylesheet" href="sim.css">
+  <link rel="stylesheet" href="analysis.css">
+</head>
+<body>
+  <header>
+    <nav id="tabs" aria-label="Sections">
+      <a href="#rockets">Rockets</a>
+      <a href="#sim">Simulation</a>
+      <a href="#analysis">Analysis</a>
+    </nav>
+    <div id="setupbar">
+      <label>Setup <select id="setup"></select></label>
+      <button id="setup-copy">Copy to new…</button>
+      <button id="setup-delete">Delete…</button>
+      <span id="setup-state"></span>
+      <button id="revert" hidden>Revert</button>
+      <button id="save" class="primary" disabled>Save</button>
+    </div>
+  </header>
+  <p id="message" role="alert" hidden></p>
+  <main>
+    <section id="rockets" hidden></section>
+    <section id="sim" hidden></section>
+    <section id="analysis" hidden></section>
+  </main>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
