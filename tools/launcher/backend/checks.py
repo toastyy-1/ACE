@@ -163,7 +163,7 @@ def key_problem(key, value):
     if kind == "choice" and value not in key["options"]:
         return "has to be " + " or ".join(key["options"])
     if "pattern" in key and not re.fullmatch(key["pattern"], value):
-        return "can only have letters, digits, - _ and ." if key["key"] == "name" else f"has the wrong format. {key.get('help', '')}".strip()
+        return "can only have letters, digits, - _ and ." if key["key"] == "name" else "needs YYYY-MM-DDTHH:MM:SS" if key.get("input") == "datetime" else "has the wrong format"
     return None
 
 
@@ -176,11 +176,11 @@ def check_keys(section, path, item, add):
         if name in parents and isinstance(value, dict):
             for sub in value:
                 if f"{name}.{sub}" not in known:
-                    add("warn", f"{path}.{name}.{sub}", f"{name}.{sub} is not a key the sim knows, so it is ignored")
+                    add("warn", f"{path}.{name}.{sub}", f"{name}.{sub}: unknown key, ignored")
         elif name in parents:
             add("error", f"{path}.{name}", f"{name} has to be a group of keys")
         elif name not in known and not name.startswith("_"):
-            add("warn", f"{path}.{name}", f"{name} is not a key the sim knows, so it is ignored")
+            add("warn", f"{path}.{name}", f"{name}: unknown key, ignored")
     for flag in filter(None, STARTS.values()):
         if section == "rocket" and not isinstance(item.get(flag, False), bool):
             add("error", f"{path}.{flag}", f"{flag} has to be true or false")
@@ -200,11 +200,10 @@ def check_keys(section, path, item, add):
 def check_start(path, rocket, add):
     start = facts_of(rocket)["start"]
     if rocket.get("start_in_orbit") and rocket.get("start_in_eci"):
-        add("error", f"{path}.start_in_eci", "Start from: start_in_orbit and start_in_eci can't both be true")
+        add("error", f"{path}.start_in_eci", "Start from: orbit and ECI are both on")
     unused = [k for k in ("initial_attitude_q", "initial_body_rates_rad_s") if k in rocket]
     if start == "ground" and unused:
-        add("warn", f"{path}.{unused[0]}", f"{' and '.join(unused)} only work when starting in orbit or at an ECI state. "
-                                           "The sim prints an error and ignores them")
+        add("warn", f"{path}.{unused[0]}", f"{', '.join(unused)}: ignored at a launch site")
     if rocket.get("start_in_eci"):
         for key, label in (("eci_position_m", "Position (ECI)"), ("eci_velocity_m_s", "Velocity (ECI)")):
             if key not in rocket:
@@ -255,12 +254,12 @@ def check_rocket(path, rocket, names, name, add):
     elif all(isinstance(s, dict) for s in stages):
         left = [rocket.get("nosecone_mass", 0), stages[-1].get("dry_mass", 0), get(stages[-1], "fins.mass", 0)]
         if all(map(is_number, left)) and sum(left) <= 0:
-            add("error", f"{path}.stage.{len(stages) - 1}.dry_mass", "Dry mass: nothing is left once the last stage is empty, so the sim divides by 0")
+            add("error", f"{path}.stage.{len(stages) - 1}.dry_mass", "Dry mass: the last stage weighs nothing once it is empty")
 
 
 def check_stage(path, stage, curves, folder, add):
     if stage.get("fins") and facts_of(stage)["shape"] != "cylinder":
-        add("warn", f"{path}.fins", "Fins only work on a cylinder. The sim prints an error and ignores them")
+        add("warn", f"{path}.fins", "Fins: ignored, only a cylinder can have them")
     file = stage.get("thrust_curve")
     if isinstance(file, str) and file:
         problem = curve_of(folder, file, curves)[1]
@@ -268,7 +267,7 @@ def check_stage(path, stage, curves, folder, add):
             add("error", f"{path}.thrust_curve", f"Thrust curve: {file} {problem}")
     distance, length = vehicle.dry_com(stage), vehicle.stage_length(stage)
     if distance is not None and length and not -1e-9 <= distance <= length + 1e-9:
-        add("warn", f"{path}.com_distance", f"CoM, full: with this fuel CoM the empty stage's CoM is {distance:.2f} m from its tip, outside the stage")
+        add("warn", f"{path}.com_distance", f"CoM, full: puts the empty stage's CoM {distance:.2f} m from its tip, outside the stage")
 
 
 def find_problems(config, name, curves):
@@ -299,10 +298,10 @@ def check_together(config):
 
     rockets = rockets_of(config)
     if not rockets:
-        add("error", "rocket.rockets", "Add a rocket, the sim needs at least one")
+        add("error", "rocket.rockets", "No rockets")
     for key in config.get("rocket", {}):
         if key != "rockets":
-            add("warn", f"rocket.{key}", f"{key} is not a key the sim knows, so it is ignored")
+            add("warn", f"rocket.{key}", f"{key}: unknown key, ignored")
     for i, rocket in enumerate(rockets):
         path = f"rocket.rockets.{i}"
         if not isinstance(rocket, dict):
@@ -310,19 +309,19 @@ def check_together(config):
             continue
         name = rocket_name(rocket, i)
         if name in names:
-            add("error", f"{path}.name", f"Rocket {i + 1}: {name} is already rocket {names[name] + 1}, and both would write data/{name}.csv")
+            add("error", f"{path}.name", f"Rocket {i + 1}: rocket {names[name] + 1} is also called {name}")
         names.setdefault(name, i)
         pad = (rocket.get("origin_lat", 0), rocket.get("origin_lon", 0))
         if facts_of(rocket)["start"] == "ground" and all(map(is_number, pad)):
             if pad in pads:
-                add("warn", f"{path}.origin_lat", f"{name} starts on the same spot as {pads[pad]}, so they collide right away")
+                add("warn", f"{path}.origin_lat", f"{name}: starts inside {pads[pad]}, they collide at once")
             pads.setdefault(pad, name)
 
     sim = config.get("sim", {})
     file = sim.get("ephemeris")
     if isinstance(file, str) and (sim.get("moon_gravity", True) or sim.get("sun_gravity", True)):
         if file != default_ephemeris() and not (layout.ROOT / file).is_file():  # make downloads the default one
-            add("error", "sim.ephemeris", f"Ephemeris file: there is no file {file}, so the sim turns sun and moon gravity off")
+            add("error", "sim.ephemeris", f"Ephemeris file: no file {file}, sun and moon gravity are off")
     return problems
 
 

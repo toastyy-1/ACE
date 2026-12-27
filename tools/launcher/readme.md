@@ -16,7 +16,7 @@ the log and the CSV files. It changes no sim, renderer or config code.
 ## Sections
 
 **Rockets**: every rocket of the setup, its stages, fins, engine and flight controller, with a drawing to scale, mass,
-delta v and thrust to weight. `example` is read only, press *Copy to new…* to start your own setup.
+delta v and thrust to weight. `example` is read only, press *Duplicate…* to start your own setup.
 
 **Simulation**
 - *Single run*: sim settings and IMU errors, then run with the raylib window, headless or bgfx. The sim opens its own

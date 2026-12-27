@@ -1,6 +1,6 @@
 // Analysis > Batch: statistics over the samples of a Monte Carlo, a sweep or a sensitivity study
 
-import { h, api, attempt, report, number } from "./ui.js";
+import { h, api, report, number } from "./ui.js";
 import { Chart, barTable, displayUnit, format, legend, quantity, rowAt } from "./chart.js";
 import { parseSpec, specInput } from "./spec_input.js";
 
@@ -55,8 +55,8 @@ export function batchView(shared) {
   // ---- panels ----
 
   /** A headed panel with its own error text. draw() runs again whenever its input changes, and only the newest answer counts. */
-  function panel(title, { help = "", controls = [], body, wide = false, draw }) {
-    const heading = h("h3", {}, title), note = h("p", { className: "bad small", hidden: true }), about = h("p", { className: "dim small" }, help);
+  function panel(title, { controls = [], body, wide = false, draw }) {
+    const heading = h("h3", {}, title), note = h("p", { className: "bad small", hidden: true }), about = h("p", { className: "small" });
     const p = { heading, about, ticket: 0, el: h("section", { className: `panel card${wide ? " wide" : ""}` }, h("div", { className: "row top" }, heading, controls), about, note, body) };
     p.draw = async () => {
       const ticket = ++p.ticket;
@@ -79,18 +79,18 @@ export function batchView(shared) {
       if (chart.data.series.filter(s => s.alpha === undefined).length > 1) legend(keys, chart, toggled); else keys.replaceChildren();
       at.textContent = "";
     };
-    const png = h("button", { title: "Save as an image", onclick: () => chart.save(chart.data.title, `${info()?.label || state.batch}_${chart.data.title}.png`) }, "PNG");
+    const png = h("button", { onclick: () => chart.save(chart.data.title, `${info()?.label || state.batch}_${chart.data.title}.png`) }, "PNG");
     const reset = () => { chart.yZoom.clear(); chart.xZoom = null; };
     return { el: h("div", {}, h("div", { className: "legend" }, keys, at), box), chart, set, png, reset };
   }
 
   // summary
   const summaryTable = h("div", { className: "scroll" });
-  const newMetric = specInput({ names: () => shared.suggestions(state.channels), label: "New result", placeholder: "Add one: Max q = peak(dyn_pressure)",
+  const newMetric = specInput({ names: () => shared.suggestions(state.channels), label: "New result", placeholder: "Add result: Max q = peak(dyn_pressure)",
     submit: async text => {
       if (!text) return;
       const definition = text.match(RESULT)?.slice(1);
-      if (!definition) return report("plots", 'Write a result as "name = expression", for example Max q = peak(dyn_pressure).');
+      if (!definition) return report("plots", 'Write it as name = expression');
       const [name, expr] = definition;
       if (shared.plots.metrics?.[name] && !confirm(`Replace the result "${name}"?`)) return;
       if (!await shared.save("metrics", name, expr)) return;
@@ -98,8 +98,7 @@ export function batchView(shared) {
       state.metric = name;
       await load();
     } });
-  const summary = panel("Summary", { help: "Click a result to use it in the plots. Each is its value at the end of the flight.",
-    body: h("div", {}, summaryTable, newMetric.el), draw: renderSummary });
+  const summary = panel("Summary", { body: h("div", {}, summaryTable, newMetric.el), draw: renderSummary });
 
   summary.el.classList.add("tall-card");
 
@@ -108,7 +107,7 @@ export function batchView(shared) {
       const s = state.table.stats[c.name] ?? {}, { k, unit } = scaleOf(c);
       const pick = h("button", { className: "link", title: c.help ?? "", onclick: () => pickMetric(c.name) }, c.label);
       pick.setAttribute("aria-pressed", c.name === state.metric);
-      const drop = Object.hasOwn(shared.plots.metrics ?? {}, c.name) && h("button", { className: "quiet", title: `Remove ${c.label} from the results`, onclick: () => dropMetric(c.name) }, "✕");
+      const drop = Object.hasOwn(shared.plots.metrics ?? {}, c.name) && h("button", { className: "quiet drop", title: "Remove", ariaLabel: `Remove ${c.label}`, onclick: () => dropMetric(c.name) }, "✕");
       return h("tr", { className: c.name === state.metric ? "on" : "" }, h("td", {}, pick), h("td", { className: "dim" }, unit),
         STATS.map(([key]) => h("td", { className: "num" }, number((s[key] ?? NaN) * k, 4))), h("td", { className: "num dim" }, s.n ?? 0), h("td", {}, drop || null));
     };
@@ -125,26 +124,25 @@ export function batchView(shared) {
   // histogram
   const bins = h("input", { type: "number", min: 1, max: 200, placeholder: "auto", ariaLabel: "Bins", onchange: () => histogram.draw() });
   const markers = h("select", { ariaLabel: "Markers", onchange: () => histogram.draw() }, h("option", { value: "percentiles" }, "Percentiles"), h("option", { value: "mean" }, "Mean and std"));
-  const histText = h("p", { className: "dim small" });
   const histPlot = plotBox({ describe: (t, hit) => {
     if (!hit) return "";
     const { x, y } = hit.series, i = hit.index, c = column(state.metric), all = y.reduce((a, b) => a + b, 0);
     return `${y[i]} of ${all} samples from ${say(x[i], c)} to ${say(x[i + 1], c)}`;
   } });
-  const histogram = panel("Histogram", { controls: [h("label", {}, "Mark ", markers), h("label", {}, "Bins ", bins), histPlot.png], body: h("div", {}, histPlot.el, histText),
+  const histogram = panel("Histogram", { controls: [h("label", {}, "Mark ", markers), h("label", {}, "Bins ", bins), histPlot.png], body: histPlot.el,
     draw: async current => {
       const c = column(state.metric), { edges, counts, stats: s, unit } = await ask("histogram", { column: c.name, bins: bins.valueAsNumber || null });
       if (!current()) return;
-      if (!counts.length) return "No sample has a value for this.";
+      if (!counts.length) return "No values";
       const upright = markers.value === "mean" ? [[s.mean - s.std, "−1 std"], [s.mean, "mean"], [s.mean + s.std, "+1 std"]] : [[s.p05, "p5"], [s.p50, "median"], [s.p95, "p95"]];
       histogram.heading.textContent = `Histogram of ${c.label}`;
       histPlot.set({ title: histogram.heading.textContent, x: { label: c.label, unit }, yLabel: "samples", lines: upright.map(([x, label]) => ({ x, label })),
         series: [{ label: c.label, unit: "", color: "s1", mark: "bars", x: edges, y: counts }] });
-      histText.textContent = `Mean ${say(s.mean, c)}, std ${say(s.std, c)}, median ${say(s.p50, c)}, 90% of the samples from ${say(s.p05, c)} to ${say(s.p95, c)}.`;
     } });
 
   // every sample over time
   const showLines = h("input", { type: "checkbox", checked: true, onchange: () => overTime.draw() });
+  const linesText = h("span");
   const showBand = h("input", { type: "checkbox", checked: true, onchange: () => overTime.draw() });
   const timePlot = plotBox({
     onPick: s => { if (s.source) shared.open("flight", s.source); },
@@ -166,7 +164,7 @@ export function batchView(shared) {
     submit: text => { if (text === timeSpec || !text) return; timeSpec = text; timePlot.reset(); overTime.draw(); } });
   const timeBody = h("div", {}, timeInput.el, timePlot.el);
   timeBody.dataset.keep = true;
-  const overTime = panel("All samples", { controls: [h("label", {}, showLines, "Lines"), h("label", { title: "Half of the samples are above the median, 90% are inside the band" }, showBand, "Median and 5 to 95%"), timePlot.png],
+  const overTime = panel("All samples", { controls: [h("label", {}, showLines, linesText), h("label", {}, showBand, "Median, 5 to 95%"), timePlot.png],
     body: timeBody, draw: async current => {
       const plot = await ask("plot", { spec: timeSpec });
       if (!current()) return;
@@ -174,7 +172,8 @@ export function batchView(shared) {
       const bands = showBand.checked ? plot.bands ?? [] : [];
       const lines = showLines.checked || !plot.bands?.length ? plot.series : [];
       overTime.heading.textContent = `All samples: ${title || ys.map(y => y.label).join(", ")}`;
-      overTime.about.textContent = `${lines.length ? `${new Set(lines.map(s => s.source)).size} of ${state.table.rows.length} samples as lines. Click one to open its flight.` : ""}`;
+      const drawn = new Set(plot.series.map(s => s.source)).size, all = state.table.rows.length;
+      linesText.textContent = drawn < all ? `Lines (${drawn} of ${all})` : "Lines";
       timePlot.set({ title: overTime.heading.textContent, height: 300, x: { label: plot.x.is_time ? "time" : plot.x.label, unit: plot.x.unit, isTime: plot.x.is_time },
         series: [
           ...lines.map(s => ({ ...s, name: nameOf(s.y_index), label: s.source, color: ys.length > 1 ? color(s.y_index) : "text-2", alpha: 0.25, width: 1 })),
@@ -196,8 +195,8 @@ export function batchView(shared) {
       const s = hit.series, x = column(scatterX.value), y = column(scatterY.value || state.metric);
       return `sample ${s.rows[hit.index].sample}: ${x.label} ${say(s.x[hit.index], x)}, ${y.label} ${say(s.y[hit.index], y)}`;
     } });
-  const scatter = panel("Scatter", { controls: [scatterPlot.png], help: "Every dot is a sample. Click one to open its flight.",
-    body: h("div", {}, h("div", { className: "row" }, h("label", {}, "X ", scatterX), h("label", {}, "Y ", scatterY), h("label", {}, "Colour by ", scatterColor), h("label", {}, fitLine, "Least squares line")), scatterPlot.el, fitText),
+  const scatter = panel("Scatter", { controls: [scatterPlot.png],
+    body: h("div", {}, h("div", { className: "row" }, h("label", {}, "X ", scatterX), h("label", {}, "Y ", scatterY), h("label", {}, "Colour by ", scatterColor), h("label", {}, fitLine, "Fit")), scatterPlot.el, fitText),
     draw: () => {
       const x = column(scatterX.value), y = column(scatterY.value || state.metric);
       const classes = classify(scatterColor.value), rows = state.table.rows;
@@ -206,13 +205,13 @@ export function batchView(shared) {
         return { label, unit: y.unit, color: `s${k + 1}`, mark: "dots", rows: picked.map(i => rows[i]), x: picked.map(i => x.values[i]), y: picked.map(i => y.values[i]) };
       }).filter(s => s.x.length);
       fitText.textContent = "";
-      if (!series.length) { scatterPlot.set({ title: "", x: { label: x.label, unit: x.unit }, series: [] }); return "No sample has a value for both."; }
+      if (!series.length) { scatterPlot.set({ title: "", x: { label: x.label, unit: x.unit }, series: [] }); return "No values"; }
       const fit = leastSquares(series.flatMap(s => s.x), series.flatMap(s => s.y));
       if (fit && fitLine.checked) {
         const ends = [state.table.stats[x.name].min, state.table.stats[x.name].max];
         series.push({ label: "least squares", unit: y.unit, color: "text-2", dash: [6, 4], width: 1.5, x: ends, y: ends.map(v => fit.a + fit.b * v) });
         const sx = scaleOf(x), sy = scaleOf(y);
-        fitText.textContent = `Correlation r = ${fit.r.toFixed(2)}. Slope ${number(fit.b * sy.k / sx.k)} ${sy.unit || "1"} per ${sx.unit || "1"}.`;
+        fitText.textContent = `r = ${fit.r.toFixed(2)}, slope ${number(fit.b * sy.k / sx.k)} ${sy.unit || "1"} per ${sx.unit || "1"}`;
       }
       scatterPlot.set({ title: `${y.label} over ${x.label}`, x: { label: x.label, unit: x.unit }, yLabel: y.label, height: 300, series });
     } });
@@ -238,21 +237,18 @@ export function batchView(shared) {
     const isStudy = found.some(f => f.low !== null || f.high !== null);
     barKind.hidden = !isStudy;
     sensitivity.heading.textContent = `What changes ${c.label}`;
-    sensitivity.about.textContent = "";
-    if (!found.length) return "This batch varies nothing.";
+    if (!found.length) return "Nothing varies";
     const isTornado = isStudy && barKind.value === "tornado";
     if (isTornado) {
       const nominal = c.values[0], ends = found.flatMap(f => [f.low, f.high]).filter(Number.isFinite), middle = Number.isFinite(nominal) ? nominal : (Math.min(...ends) + Math.max(...ends)) / 2;
       const swing = f => Math.abs((f.high ?? middle) - (f.low ?? middle)), reach = Math.max(...ends.map(v => Math.abs(v - middle))) || 1;
-      sensitivity.about.replaceChildren("Each parameter on its own, at ", h("b", { className: "low" }, "minus"), " and ", h("b", { className: "high" }, "plus"), ` its spread. The middle is the nominal flight, ${say(middle, c)}.`);
-      barBox.replaceChildren(barTable(["Parameter", "", "At minus", "At plus", "Change"], found.toSorted((a, b) => swing(b) - swing(a)).map(f => ({
+      barBox.replaceChildren(barTable(["Parameter", `nominal ${say(middle, c)}`, ["− spread", "low"], ["+ spread", "high"], "Change"], found.toSorted((a, b) => swing(b) - swing(a)).map(f => ({
         label: column(f.path)?.label ?? f.label, low: f.low, high: f.high, texts: [say(f.low, c), say(f.high, c), say((f.high ?? NaN) - (f.low ?? NaN), c)] })), middle, [middle - reach, middle + reach]));
     } else {
-      sensitivity.about.textContent = "Rank correlation (Spearman): 1 means it always rises with the parameter, −1 that it always falls, 0 that they are unrelated.";
-      barBox.replaceChildren(barTable(["Parameter", "", "Correlation", "Slope"], found.map(f => {
+      barBox.replaceChildren(barTable(["Parameter", "", "Spearman", "Slope"], found.map(f => {
         const p = column(f.path) ?? f, sp = state.table.stats[f.path] ? scaleOf(p) : { k: 1, unit: f.unit }, sc = scaleOf(c);
         const slope = f.slope === null ? "–" : `${number(f.slope * sc.k / sp.k)} ${sc.unit || "1"} per ${sp.unit || "1"}`;
-        return { label: p.label, low: f.correlation, texts: [f.correlation?.toFixed(2) ?? "–", slope], title: "Slope: change of the result per unit of the parameter, least squares" };
+        return { label: p.label, low: f.correlation, texts: [f.correlation?.toFixed(2) ?? "–", slope] };
       }), 0, [-1, 1]));
     }
   } });
@@ -262,12 +258,14 @@ export function batchView(shared) {
   const landingPlot = plotBox({
     onPick: (s, i) => openSample(s.rows[i]),
     describe: (t, hit) => hit ? `sample ${hit.series.rows[hit.index].sample}: ${quantity(hit.series.x[hit.index], "m", {})} cross-range, ${quantity(hit.series.y[hit.index], "m", {})} downrange` : "" });
-  const landing = panel("Landing dispersion", { controls: [h("label", {}, "Around ", about), landingPlot.png], body: landingPlot.el, draw: async current => {
+  const airborne = h("p", { className: "warn small" });
+  const landing = panel("Landing dispersion", { controls: [h("label", {}, "Around ", about), landingPlot.png], body: h("div", {}, airborne, landingPlot.el), draw: async current => {
     const d = await ask("dispersion", { about: about.value });
     if (!current()) return;
-    if (!d.points.length) return "No sample has a last position.";
+    if (!d.points.length) return "No positions";
     const rows = new Map(state.table.rows.flatMap(r => [[r.sample, r], [r.id, r]]));
-    landing.about.textContent = `Last position of every sample. Half of them are within ${quantity(d.cep, "m", {})} (CEP) of ${about.selectedOptions[0].text}.${d.ellipses.length ? " The ellipses are 1, 2 and 3 sigma, about 39, 86 and 99% of the samples." : ""}${d.airborne ? ` ${d.airborne} were still in the air when the run stopped.` : ""}`;
+    landing.about.textContent = `CEP ${quantity(d.cep, "m", {})}`;
+    airborne.textContent = d.airborne ? `${d.airborne} still in the air` : "";
     landingPlot.set({ title: "Landing dispersion", equal: true, height: 420, x: { label: "cross-range", unit: "m" }, yLabel: "downrange",
       series: [{ label: "samples", unit: "m", color: "s1", mark: "dots", x: d.points.map(p => p.x), y: d.points.map(p => p.y), rows: d.points.map(p => rows.get(p.sample) ?? { sample: p.sample, id: String(p.sample).padStart(4, "0") }) }],
       shapes: [...d.ellipses.map(e => ({ ...e, label: `${e.sigma}σ` })), { x: d.mean[0], y: d.mean[1], label: "mean" }, ...about.value === "target" ? [{ x: 0, y: 0, label: "target", color: "bad" }] : []] });
@@ -284,7 +282,6 @@ export function batchView(shared) {
     sweepPlot.el.hidden = sweepPlot.png.hidden = axes.length !== 1;
     sweepBody.hidden = axes.length !== 2;
     sweep.heading.textContent = `Sweep: ${c.label} over ${axes.map(a => a.label).join(" and ")}`;
-    sweep.about.textContent = "";
     if (axes.length === 1) {
       const [x] = axes, order = state.table.rows.map((r, i) => i).filter(i => Number.isFinite(x.values[i])).sort((a, b) => x.values[a] - x.values[b]);
       const points = { label: c.label, unit: c.unit, color: "s1", x: order.map(i => x.values[i]), y: order.map(i => c.values[i]), rows: order.map(i => state.table.rows[i]) };
@@ -313,15 +310,16 @@ export function batchView(shared) {
       return td;
     };
     const xs = sorted(across), x = scaleOf(across), y = scaleOf(down);
-    sweep.about.textContent = `${withUnit(c.label, unit)}, stronger colour is higher. Down: ${withUnit(down.label, y.unit)}. Across: ${withUnit(across.label, x.unit)}. Click one to open its flight.`;
+    sweep.heading.textContent = withUnit(c.label, unit);
     return h("table", { className: "heat" },
-      h("thead", {}, h("tr", {}, h("th"), xs.map(w => h("th", { className: "num" }, number(w * x.k))))),
+      h("thead", {}, h("tr", {}, h("th", { rowSpan: 2 }, withUnit(down.label, y.unit)), h("th", { colSpan: xs.length, className: "over-columns" }, withUnit(across.label, x.unit))),
+        h("tr", {}, xs.map(w => h("th", { className: "num" }, number(w * x.k))))),
       h("tbody", {}, sorted(down).map(v => h("tr", {}, h("th", { className: "num" }, number(v * y.k)), xs.map(w => cell(v, w))))));
   }
 
   // every sample as a table
-  const samplesTable = h("div", { className: "scroll tall" }), moreRows = h("button", { onclick: () => { state.allRows = true; samples.draw(); } }), csv = h("a", { download: "" }, "Download as CSV");
-  const samples = panel("Samples", { controls: [csv], wide: true, help: "Click a heading to sort, or a sample to open its flight.", body: h("div", {}, samplesTable, moreRows), draw: () => {
+  const samplesTable = h("div", { className: "scroll tall" }), moreRows = h("button", { onclick: () => { state.allRows = true; samples.draw(); } }), csv = h("a", { download: "" }, "CSV");
+  const samples = panel("Samples", { controls: [csv], wide: true, body: h("div", {}, samplesTable, moreRows), draw: () => {
     const { columns, rows } = state.table, { name, down } = state.sort;
     const scales = columns.map(scaleOf), at = columns.findIndex(c => c.name === name);
     const key = name === "state" ? r => r.state : at < 0 ? r => r.sample : r => r.values[at] ?? NaN;
@@ -342,7 +340,7 @@ export function batchView(shared) {
         h("td", { className: r.state === "failed" ? "bad" : "dim", title: r.message ?? "" }, r.state),
         columns.map((c, i) => h("td", { className: "num" }, c.name === SEED ? r.values[i] : number((r.values[i] ?? NaN) * scales[i].k))))))));
     moreRows.hidden = shown.length === rows.length;
-    moreRows.textContent = `Show all ${rows.length} samples`;
+    moreRows.textContent = `Show all ${rows.length}`;
     csv.href = `/api/batch/table.csv?${new URLSearchParams({ batch: state.batch, rocket: state.rocket })}`;
   } });
 
@@ -358,9 +356,8 @@ export function batchView(shared) {
   const status = h("span", { className: "dim" });
   const empty = h("div", { className: "empty", hidden: true }), panels = h("div", { className: "charts" }, PANELS.map(p => p.el));
   const el = h("div", { className: "content batch", hidden: true },
-    h("div", { className: "row toolbar" }, h("label", {}, "Batch ", batchSelect), h("label", {}, "Rocket ", rocketSelect), h("label", { title: "Used in the histogram, the scatter plot and the sensitivities" }, "Result ", metricSelect),
-      h("button", { onclick: () => attempt("batch", load) }, "Refresh"),
-      h("button", { title: "Drag in a plot to zoom, double click to undo", onclick: () => { plots.forEach(p => p.reset()); redraw(); } }, "Reset zoom"), status),
+    h("div", { className: "row toolbar" }, h("label", {}, "Batch ", batchSelect), h("label", {}, "Rocket ", rocketSelect), h("label", {}, "Result ", metricSelect),
+      status),
     empty, panels);
 
   function pickMetric(name) {
@@ -408,7 +405,7 @@ export function batchView(shared) {
   async function load() {
     const ticket = ++state.ticket, id = state.batch;
     if (!id) return;
-    if (!state.table) showEmpty(h("p", { className: "dim" }, "Reading the samples…"));
+    if (!state.table) showEmpty(h("p", { className: "dim" }, "Loading"));
     try {
       const [table, run] = await Promise.all([ask("table", {}), api(`/api/runs/${id}`).catch(() => null)]);
       if (ticket !== state.ticket) return;
@@ -421,7 +418,7 @@ export function batchView(shared) {
       return;
     }
     renderStatus();
-    if (!state.table.rows.length) return showEmpty(h("p", {}, "No sample has flown yet."));
+    if (!state.table.rows.length) return showEmpty(h("p", {}, "No samples yet"));
     showEmpty();
     columnOptions(metricSelect);
     columnOptions(scatterX);
@@ -452,13 +449,13 @@ export function batchView(shared) {
       renderTop();
       status.textContent = "";
       state.wanted = id;
-      return showEmpty(h("p", {}, `There is no data for the batch ${id}. It was deleted, or no sample has flown yet.`), batches().length ? h("button", { onclick: () => choose(batches()[0].id) }, "Show the newest batch") : "");
+      return showEmpty(h("p", {}, `No data for ${id}`), batches().length ? h("button", { onclick: () => choose(batches()[0].id) }, "Open newest") : "");
     }
     state.wanted = null;
     renderTop();
     if (!state.batch) {
       status.textContent = "";
-      return showEmpty(h("p", {}, "No batches yet. Set up a Monte Carlo or a sweep under ", h("a", { href: "#sim" }, "Simulation"), " and its results show up here while it runs."));
+      return showEmpty(h("a", { className: "button", href: "#sim/batch" }, "New batch"));
     }
     shared.setAddress("batch", state.batch);
     state.seen = signature();

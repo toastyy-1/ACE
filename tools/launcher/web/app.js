@@ -27,14 +27,16 @@ function renderBar() {
   $("setup").replaceChildren(...setups.map(s => h("option", { value: s.name }, s.name)));
   $("setup").value = setup?.name ?? "";
   const readonly = setup?.readonly ?? true;
-  $("setup-state").textContent = !setup ? "" : readonly ? "read only, copy it to make changes" : dirty ? "unsaved changes" : "saved";
-  $("setup-state").className = dirty ? "warn" : "dim";
+  $("setup-state").textContent = setup && readonly ? "read only" : "";
+  $("setup-state").className = "dim";
+  $("setup-copy").classList.toggle("primary", readonly);
+  $("save").hidden = readonly;
   $("save").disabled = !dirty || readonly;
   $("revert").hidden = !dirty;
-  $("setup-delete").disabled = readonly;
+  $("setup-delete").hidden = readonly;
 }
 
-const mayLeave = () => !store.dirty || confirm(`Throw away the unsaved changes to ${store.setup.name}?`);
+const mayLeave = () => !store.dirty || confirm(`Discard the changes to ${store.setup.name}?`);
 
 $("setup").onchange = async () => {
   if (mayLeave()) await openSetup($("setup").value); else $("setup").value = store.setup.name;
@@ -44,7 +46,7 @@ $("revert").onclick = () => { if (mayLeave()) revert(); };
 
 $("setup-copy").onclick = () => attempt("setup", async () => {
   if (!mayLeave()) return;
-  const from = store.setup.name, to = prompt(`Copy ${from} to a new setup called:`, `${from}-2`)?.trim();
+  const from = store.setup.name, to = prompt("Name of the new setup:", `${from}-2`)?.trim();
   if (!to) return;
   await api(`/api/setups/${encodeURIComponent(from)}/copy`, { to });
   await loadSetups();

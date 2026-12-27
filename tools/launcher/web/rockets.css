@@ -9,7 +9,8 @@
 .rocketlist a[aria-current] { border-color: var(--accent); background: var(--surface); }
 .rocketlist a > * { display: block; overflow-wrap: anywhere; }
 .rocketlist a > :last-child > span { display: inline; }
-.rockets .list .row { gap: 4px; }
+.listhead { justify-content: space-between; }
+.listhead h2, .rockets .stagehead h2 { margin: 0; }
 
 .rockets .form { grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); }
 .rockets .key { grid-template-columns: 110px minmax(0, 1fr) 44px; }
@@ -19,8 +20,8 @@
 .rockets :is(input, select):disabled { color: var(--text-2); background: var(--page); }
 .rockets .group { margin-bottom: 14px; }
 .rockets .stagehead { margin-bottom: 8px; }
-.rockets .stagehead h2 { margin: 0; }
-.rockets .stagehead button { margin-left: auto; }
+.rockets .stagehead { justify-content: space-between; }
+.rockets .stagehead .actions { display: flex; gap: 4px; }
 .rockets .stage { position: relative; padding: 8px 12px; }
 .rockets .stage > details > summary { padding-right: 230px; }
 .rockets .stage > details[open] > summary { margin-bottom: 8px; }
@@ -34,22 +35,29 @@
 
 .vehicle { display: block; width: 100%; max-height: 52vh; font-size: 11px; }
 .vehicle text { fill: var(--text-2); }
-.vehicle text.chosen { fill: var(--accent); font-weight: 600; }
+.vehicle .stage { cursor: pointer; outline: none; }
+.vehicle .stage.chosen text { fill: var(--accent); font-weight: 600; }
 .vehicle polygon { stroke: var(--text-2); stroke-width: 1; stroke-linejoin: round; fill: var(--grid); }
-.vehicle polygon.odd { fill: var(--line); }
+.vehicle .odd polygon { fill: var(--line); }
 .vehicle polygon.nose { fill: var(--surface); }
-.vehicle polygon.fuel, .vehicle polygon.fuel.odd { fill: var(--s4); fill-opacity: 0.45; stroke: none; }
-.vehicle polygon.engine { fill: var(--text-2); }
-.vehicle polygon.chosen:not(.fuel) { stroke: var(--accent); stroke-width: 2; }
-.vehicle .pick { cursor: pointer; }
+.vehicle .stage polygon.fuel { fill: var(--s4); fill-opacity: 0.45; stroke: none; }
+.vehicle .stage polygon.engine { fill: var(--text-2); }
+.vehicle .stage:is(.chosen, :hover, :focus-visible) polygon:not(.fuel) { stroke: var(--accent); stroke-width: 2; }
+.vehicle .tag { visibility: hidden; }
+.vehicle .tag.on { visibility: visible; }
+.vehicle .tag rect { fill: var(--accent); }
+.vehicle .tag text { fill: var(--surface); font-weight: 600; }
+.vehicle :is(.mark, .leader, .tag) { pointer-events: none; }
 .vehicle .mark { stroke: var(--text); stroke-width: 1.3; fill: var(--surface); }
 .vehicle .cm { fill: var(--accent); }
 .vehicle .gimbal { fill: var(--s2); }
 .vehicle .leader, .vehicle .scale { stroke: var(--text-2); stroke-width: 0.8; fill: none; }
 
 .look .problems ul { list-style: none; margin: 0 0 8px; padding: 0; }
-.look .problems li { margin-bottom: 6px; }
-.look .problems .link { display: block; text-align: left; white-space: normal; color: inherit; }
+.look .problems li { margin-bottom: 6px; justify-content: space-between; flex-wrap: nowrap; }
+.look .problems li > button:not(.link) { color: var(--text); padding: 1px 7px; font-size: 12px; }
+.look .problems .link { display: block; text-align: left; white-space: normal; color: inherit; text-decoration: none; }
+.look .problems .link:hover { text-decoration: underline; }
 .look .stats table { width: 100%; margin-bottom: 12px; font-size: 12px; }
 .look .stats td, .look .stats th { padding-right: 0; padding-left: 6px; }
 .look .stats td:first-child { padding-left: 0; white-space: normal; }

@@ -6,9 +6,9 @@ import { form, problemWith } from "./forms.js";
 import { start, shortLabel, sampleValue } from "./run_view.js";
 
 const KINDS = {
-  monte_carlo: ["Monte Carlo", "Varies everything at random at the same time, to see how far results scatter."],
-  sweep: ["Sweep", "Runs every combination of the values you list, to see how a parameter changes the flight."],
-  sensitivity: ["Sensitivity", "Moves one parameter at a time up and down, to see which ones matter most."],
+  monte_carlo: ["Monte Carlo", "Everything varies at random at once"],
+  sweep: ["Sweep", "Every combination of the values"],
+  sensitivity: ["Sensitivity", "One parameter at a time, down and up"],
 };
 const SAMPLING = { random: "random", latin_hypercube: "Latin hypercube" };
 
@@ -114,7 +114,6 @@ function drawVariations() {
       h("td", {}, h("button", { onclick: () => { variations.splice(variations.indexOf(v), 1); drawVariations(); drawPicker(); edited(); } }, "Remove")));
   })));
   ui.variations.hidden = !variations.length;
-  ui.noVariations.hidden = !!variations.length;
   drawRanges();
 }
 
@@ -163,8 +162,10 @@ function drawPicker(selectFirst = false) {
   ui.picker.replaceChildren(...[...Map.groupBy(hits, p => p.group)].map(([label, items]) => h("optgroup", { label },
     items.map(p => h("option", { value: p.path, title: p.path, selected: keep.has(p.path) }, `${shortLabel(p)}: ${number(nominal(p))} ${p.unit ?? ""}`)))));
   if (selectFirst && typed.length && hits.length && !ui.picker.selectedOptions.length) ui.picker.options[0].selected = true;
-  ui.found.textContent = `${hits.length} of ${parameters.length} parameters`;
+  drawAdd();
 }
+
+const drawAdd = () => { ui.add.disabled = !ui.picker.selectedOptions.length; };
 
 /* ---------- settings, saved definitions, preview ---------- */
 
@@ -175,20 +176,18 @@ function drawSettings() {
 function drawKind() {
   for (const radio of ui.kinds.querySelectorAll("input")) radio.checked = radio.value === definition.kind;
   ui.typical.disabled = definition.kind === "sweep";
-  ui.typical.title = definition.kind === "sweep" ? "Too many combinations for a sweep" : "Dry mass, thrust and burn time of every stage 1%, launch position 0.001 deg (about 110 m), and the IMU seed";
+  ui.typical.title = definition.kind === "sweep" ? "" : "Dry mass, thrust, burn time: 1%\nLaunch position: 0.001 deg (110 m)\nIMU seed";
   drawSettings();
   drawVariations();
 }
 
 function drawSaved() {
   const readonly = store.setup.readonly, original = saved.find(d => d.name === selected);
-  ui.saved.replaceChildren(h("option", { value: "" }, saved.length ? "choose…" : "none saved"), ...saved.map(d => h("option", { value: d.name }, d.name)));
+  ui.saved.replaceChildren(h("option", { value: "" }, "new"), ...saved.map(d => h("option", { value: d.name }, d.name)));
   ui.saved.value = original ? selected : "";
-  ui.save.disabled = readonly;
+  ui.save.disabled = readonly || !!original && sameAs(original);
   ui.saveAs.disabled = readonly;
   ui.remove.disabled = readonly || !original;
-  ui.savedNote.textContent = readonly ? `${store.setup.name} is read only, so a definition can't be saved with it. You can still start it.`
-    : original && !sameAs(original) ? "changed since it was saved" : "";
 }
 const sorted = d => JSON.stringify(d, (_, v) => v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort()) : v);
 const sameAs = other => sorted(cleaned()) === sorted(other);
@@ -216,8 +215,8 @@ async function saveAs(name) {
 }
 const askName = () => saveAs(prompt("Save this definition as:", selected || definition.name || KINDS[definition.kind][0])?.trim());
 
+const isEmpty = () => !definition.variations.length && !(definition.kind === "monte_carlo" && definition.vary_imu_seed);
 const localProblems = () => [
-  ...definition.variations.length || (definition.kind === "monte_carlo" && definition.vary_imu_seed) ? [] : ["Add at least one parameter to vary."],
   ...settings().map(k => [k, problemWith(k, definition[k.key])]).filter(([, p]) => p).map(([k, p]) => `${k.label} ${p}.`),
   ...definition.variations.filter(variationProblem).map(v => `${parameter(v.path)?.label ?? v.path} ${variationProblem(v)}.`),
 ];
@@ -230,12 +229,12 @@ function edited() {
   previewNumber++;
   preview = null;
   drawPreview();
-  if (!localProblems().length) fetchPreview();
+  if (!isEmpty() && !localProblems().length) fetchPreview();
 }
 
 const fetchPreview = debounce(async () => {
   const mine = ++previewNumber;
-  if (!visible || localProblems().length) return;
+  if (!visible || isEmpty() || localProblems().length) return;
   let answer;
   try { answer = await api("/api/batches/preview", { setup: store.setup.name, definition: cleaned() }); } catch (e) { answer = { count: 0, columns: [], samples: [], problems: [e.message], warnings: [] }; }
   if (mine !== previewNumber) return;
@@ -246,12 +245,13 @@ const fetchPreview = debounce(async () => {
 function drawPreview() {
   const problems = [...localProblems(), ...preview?.problems ?? []];
   ui.start.disabled = !preview || problems.length > 0;
-  ui.start.textContent = preview?.count ? `Start ${preview.count} runs` : "Start";
-  ui.problems.replaceChildren(...problems.map(t => h("li", { className: "bad" }, t)), ...(preview?.warnings ?? []).map(t => h("li", { className: "warn" }, t)),
-    ...store.dirty && !store.setup.readonly ? [h("li", { className: "dim" }, "The setup has unsaved changes. The preview uses the saved setup, and Start saves the changes first.")] : []);
-  ui.count.textContent = problems.length ? "" : !preview ? "Working out the samples…" : `${preview.count} runs${preview.count > preview.samples.length ? `, the first ${preview.samples.length} are` : ""}:`;
-  if (!preview) { ui.samples.classList.toggle("dim", true); return; }
-  ui.samples.classList.toggle("dim", false);
+  const unsaved = store.dirty && !store.setup.readonly, count = preview?.count ?? 0;
+  ui.start.textContent = `${unsaved ? "Save and start" : "Start"}${count ? ` ${count} runs` : ""}`;
+  ui.problems.replaceChildren(...problems.map(t => h("li", { className: "bad" }, t)), ...(preview?.warnings ?? []).map(t => h("li", { className: "warn" }, t)));
+  ui.count.textContent = count > (preview?.samples.length ?? 0) ? `${preview.samples.length} of ${count}` : "";
+  ui.preview.hidden = isEmpty();
+  ui.samples.classList.toggle("dim", !preview || unsaved); // it is made from the saved setup
+  if (!preview) return;
   ui.samples.replaceChildren(
     h("thead", {}, h("tr", {}, h("th", {}, "#"), preview.columns.map(c => {
       const p = { ...c, ...parameter(c.path) };
@@ -284,15 +284,14 @@ export function init(root) {
   const pick = () => { add([...ui.picker.selectedOptions].map(o => [o.value])); ui.search.select(); };
   ui = {
     root,
-    kinds: h("fieldset", { className: "kinds" }, h("legend", {}, "Kind"), Object.entries(KINDS).map(([value, [label, help]]) => h("label", {},
-      h("input", { type: "radio", name: "batch-kind", value, onchange: () => { definition.kind = value; drawKind(); edited(); } }), h("strong", {}, label), h("span", { className: "dim" }, ` ${help}`)))),
+    kinds: h("div", { className: "row kinds", role: "radiogroup", ariaLabel: "Kind" }, Object.entries(KINDS).map(([value, [label, help]]) => h("label", { title: help },
+      h("input", { type: "radio", name: "batch-kind", value, onchange: () => { definition.kind = value; drawKind(); edited(); } }), label))),
     settings: h("div"),
-    search: h("input", { type: "search", placeholder: "Search, such as stage 1 mass", ariaLabel: "Search parameters", oninput: () => drawPicker(true), onkeydown: e => { if (e.key === "Enter") pick(); } }),
-    picker: h("select", { multiple: true, size: 9, ariaLabel: "Parameters", ondblclick: pick, onkeydown: e => { if (e.key === "Enter") pick(); } }),
-    found: h("span", { className: "dim small" }),
-    typical: button("Add a typical set", addTypical),
+    search: h("input", { type: "search", placeholder: "Search parameters", ariaLabel: "Search parameters", oninput: () => drawPicker(true), onkeydown: e => { if (e.key === "Enter") pick(); } }),
+    picker: h("select", { multiple: true, size: 9, ariaLabel: "Parameters", onchange: drawAdd, ondblclick: pick, onkeydown: e => { if (e.key === "Enter") pick(); } }),
+    add: button("Add", pick),
+    typical: button("Add typical set", addTypical),
     variations: h("table"),
-    noVariations: h("p", { className: "dim" }, "Nothing is varied yet. Choose parameters above and press Add."),
     saved: h("select", { ariaLabel: "Saved definitions", onchange: () => { const d = saved.find(o => o.name === ui.saved.value); if (d) { selected = d.name; use(d); } } }),
     save: button("Save", () => selected ? saveAs(selected) : askName()),
     saveAs: button("Save as…", askName),
@@ -301,28 +300,27 @@ export function init(root) {
       if (await storeList(saved.filter(d => d.name !== selected))) selected = "";
       edited();
     }),
-    savedNote: h("span", { className: "dim" }),
-    label: h("input", { placeholder: "optional", autocomplete: "off" }),
+    label: h("input", { autocomplete: "off" }),
     start: button("Start", async () => {
       ui.start.disabled = true;
       await start("/api/batches", { setup: store.setup.name, definition: cleaned(), label: ui.label.value.trim() || definition.name });
       drawPreview();
     }, { className: "primary" }),
-    count: h("p"),
+    count: h("span", { className: "dim small" }),
     problems: h("ul", { className: "plain" }),
     samples: h("table"),
   };
   root.hidden = true;
   root.append(h("div", { className: "single" },
     h("div", {},
-      h("div", { className: "panel row" }, h("label", {}, "Saved definitions ", ui.saved), ui.save, ui.saveAs, ui.remove,
-        button("New", () => { selected = ""; use({}); }), ui.savedNote),
+      h("div", { className: "panel row" }, h("label", {}, "Definition ", ui.saved), ui.save, ui.saveAs, ui.remove,
+        button("New", () => { selected = ""; use({}); })),
       h("div", { className: "panel" }, ui.kinds, ui.settings),
-      h("div", { className: "panel" }, h("h2", {}, "What varies"),
-        h("div", { className: "row picker" }, ui.search, button("Add", pick), ui.typical, ui.found), ui.picker,
-        ui.noVariations, h("div", { className: "scroll" }, ui.variations)),
-      h("div", { className: "panel" }, h("h2", {}, "Samples"), ui.count, h("div", { className: "scroll samples" }, ui.samples))),
-    h("div", { className: "panel runbox" }, h("h2", {}, "Start"),
+      h("div", { className: "panel" }, h("h2", {}, "Parameters"),
+        h("div", { className: "row picker" }, ui.search, ui.add, ui.typical), ui.picker,
+        h("div", { className: "scroll" }, ui.variations)),
+      ui.preview = h("div", { className: "panel" }, h("div", { className: "row" }, h("h2", {}, "Samples"), ui.count), h("div", { className: "scroll samples" }, ui.samples))),
+    h("div", { className: "panel runbox" }, h("h2", {}, "Run"),
       h("label", { className: "line" }, h("span", {}, "Label"), ui.label), h("div", { className: "row" }, ui.start), ui.problems)));
 
   subscribe(what => {

@@ -44,7 +44,7 @@ const select = (options, value) => {
  */
 export function field(key, target, options = {}) {
   const id = `f${nextId++}`, value = getPath(target, key.key);
-  const placeholder = key.default !== undefined && !Array.isArray(key.default) ? String(key.default) : "";
+  const placeholder = key.placeholder ?? (key.default !== undefined && !Array.isArray(key.default) ? String(key.default) : "");
   let input, read;
 
   if (key.type === "bool") {
@@ -63,6 +63,9 @@ export function field(key, target, options = {}) {
     parts[0].id = id;
     input = h("span", { className: "vector" }, parts);
     read = () => { const v = parts.map(p => readNumber(p)); return v.every(x => x === undefined) ? undefined : v.map(x => x ?? NaN); };
+  } else if (key.input === "datetime" && !problemWith(key, value)) {
+    input = h("input", { type: "datetime-local", step: 1, value: value ?? key.default });
+    read = () => input.value ? input.value.padEnd(19, ":00") : undefined; // the browser leaves out seconds that are 0
   } else {
     const isNumber = key.type !== "text";
     input = h("input", { value: text(value), placeholder, autocomplete: "off", spellcheck: false, inputMode: isNumber ? "decimal" : "text" });

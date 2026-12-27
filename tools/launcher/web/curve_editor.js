@@ -28,7 +28,7 @@ function describe(points) {
   let impulse = 0;
   for (let i = 1; i < points.length; i++) impulse += (points[i][0] - points[i - 1][0]) * (points[i][1] + points[i - 1][1]) / 2;
   const peak = Math.max(...points.map(p => p[1]));
-  return `Total impulse ${number(impulse / 1000)} kN s, peak ${number(peak / 1000)} kN, ends at ${number(points.at(-1)[0])} s`;
+  return `${number(impulse / 1000)} kN s total, ${number(peak / 1000)} kN peak, ${number(points.at(-1)[0])} s`;
 }
 
 /** Plot with a line of numbers under it. Returns {el, show(points), destroy}. */
@@ -68,18 +68,17 @@ export function editCurve({ setup, curve, usedBy, onSaved }) {
     const { points, problem: wrong } = parseCurve(text.value), typed = name.value.trim();
     const file = `thrust_curves/${typed}.csv`, taken = file !== curve?.file && setup.curves.some(c => c.file === file);
     plot.show(points);
-    problem.textContent = wrong || (!typed ? "Give the curve a name." : taken ? `There already is a curve called ${typed}.` : "");
-    saveButton.disabled = problem.textContent !== "";
+    problem.textContent = wrong || (taken ? `${typed} already exists.` : "");
+    saveButton.disabled = !typed || problem.textContent !== "";
   };
-  const mayClose = () => text.value === start || confirm("Throw away the changes to this curve?");
+  const mayClose = () => text.value === start || confirm("Discard the changes to this curve?");
 
   const form = h("form", { method: "dialog" },
     h("h2", {}, curve ? `Edit ${curveName(curve.file)}` : "New thrust curve"),
-    h("p", { className: "small dim" }, curve && usedBy.length ? `Used by ${usedBy.join(", ")}. Give it another name to keep the old one.` : "One line per point: time in s, thrust in N."),
+    curve && usedBy.length > 1 ? h("p", { className: "small warn" }, `Used by ${usedBy.join(", ")}`) : "",
     h("p", {}, h("label", {}, "Name ", name)),
     h("div", { className: "curveedit" }, text, plot.el),
     problem,
-    h("p", { className: "small dim" }, "This saves the curve's file right away. The setup itself keeps its unsaved changes."),
     h("div", { className: "row" }, saveButton, h("button", { type: "button", onclick: () => { if (mayClose()) dialog.close(); } }, "Cancel")));
   const dialog = h("dialog", { className: "curvedialog" }, form);
 

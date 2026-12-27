@@ -120,14 +120,14 @@ export function flightView(shared) {
           : h("div", {}, h("div", { className: "pick" }, h("span", {}, runName(r)), when(r)), h("div", { className: "sub" }, sourcesOf(r).map(s => box(s, rocketOf(s)))))),
       ...files.map(f => box(`files:${f.name}`, h("span", {}, `data/${f.name}.csv`), h("small", {}, ago(f.modified)))),
     ];
-    flightList.replaceChildren(...rows.length ? rows : [h("p", { className: "dim small" }, words.length ? "Nothing matches." : "No flights yet.")]);
+    flightList.replaceChildren(...rows.length ? rows : [h("p", { className: "dim small" }, words.length ? "No match" : "No flights")]);
   }
   search.oninput = renderFlights;
 
   // ---- views and unsaved edits ----
 
   const viewSelect = h("select", { onchange: () => openView(viewSelect.value) });
-  const revert = h("button", { title: "Go back to the saved version of this view", onclick: () => { forget(state.view); openView(state.view); } });
+  const revert = h("button", { onclick: () => { forget(state.view); openView(state.view); } });
   const saveButton = h("button", { onclick: saveView }, "Save as view…");
   const deleteButton = h("button", { onclick: deleteView }, "Delete view");
   const savedSpecs = view => views()[view] ?? [];
@@ -191,12 +191,12 @@ export function flightView(shared) {
     card.legend = h("span");
     card.at = h("div", { className: "at dim" });
     card.plot = h("div", { className: "plot" });
-    card.dots = h("button", { title: "Draw dots instead of lines", onclick: () => switchDots(card) }, "Dots");
-    card.wide = h("button", { title: "Use the full width", onclick: () => card.wide.setAttribute("aria-pressed", card.el.classList.toggle("wide")) }, "Wide");
+    card.dots = h("button", { onclick: () => switchDots(card) }, "Dots");
+    card.wide = h("button", { onclick: () => card.wide.setAttribute("aria-pressed", card.el.classList.toggle("wide")) }, "Wide");
     card.el = h("article", { className: "panel card" },
       h("div", { className: "row top" }, card.title, card.dots, card.wide,
-        h("button", { title: "Save as an image", onclick: () => card.chart.save(card.title.textContent, `${state.selected.map(nameOf).join("_")}_${card.title.textContent}.png`) }, "PNG"),
-        h("button", { title: "Remove this plot", onclick: () => removeCard(card) }, "Remove")),
+        h("button", { onclick: () => card.chart.save(card.title.textContent, `${state.selected.map(nameOf).join("_")}_${card.title.textContent}.png`) }, "PNG"),
+        h("button", { onclick: () => removeCard(card) }, "Remove")),
       text.el, card.note, h("div", { className: "legend" }, card.legend, card.at), card.plot);
     card.el.addEventListener("pointerdown", () => setActive(card));
     card.el.addEventListener("focusin", () => setActive(card));
@@ -354,12 +354,10 @@ export function flightView(shared) {
     empty.hidden = true;
     charts.hidden = !state.selected.length;
     if (state.missing.length) {
-      show(h("p", {}, `There is no data for ${state.missing.join(", ")}. It was deleted, or nothing has been written yet.`),
-        h("button", { onclick: () => choose(null) }, "Show the newest flight"));
+      show(h("p", {}, `No data for ${state.missing.join(", ")}`), h("button", { onclick: () => choose(null) }, "Open newest"));
     } else if (!state.selected.length) {
-      show(state.wanted || allRuns().length ? h("p", {}, "Tick a flight on the left to plot it.")
-        : h("p", {}, "No flight data yet. Start a run under ", h("a", { href: "#sim" }, "Simulation"), " and it shows up here by itself."));
-    } else if (!state.cards.length) show(h("p", {}, "No plots here. Type one above, or click a channel on the left."));
+      show(state.wanted || allRuns().length ? h("button", { onclick: () => choose(null) }, "Open newest") : h("a", { className: "button", href: "#sim/run" }, "New run"));
+    } else if (!state.cards.length) show(h("button", { onclick: () => command.input.focus() }, "Add plot"));
   }
 
   // ---- closest approaches ----
@@ -370,7 +368,7 @@ export function flightView(shared) {
   const approachList = h("div");
   const approaches = h("section", { className: "panel", hidden: true },
     h("div", { className: "row top" }, h("h3", {}, "Closest approaches"),
-      h("label", { title: "Approaches closer than this are marked" }, "Keep-out distance ", keepOutInput, " m")), approachList);
+      h("label", {}, "Keep-out ", keepOutInput, " m")), approachList);
   let approachTicket = 0;
   keepOutInput.onchange = () => {
     remember("keepOut", keepOutInput.valueAsNumber >= 0 ? keepOutInput.valueAsNumber : null);
@@ -396,8 +394,8 @@ export function flightView(shared) {
     if (document.activeElement !== keepOutInput) keepOutInput.value = keepOut();
     if (state.selected.length < 2) {
       const run = findRun(runOf(state.selected[0]));
-      return approachList.replaceChildren(h("p", {}, "Tick two or more rockets of the same run on the left."),
-        ...run?.rockets.length > 1 ? [h("button", { onclick: () => choose(run.rockets.map(r => `${runOf(state.selected[0])}:${r}`)) }, `Compare ${run.rockets.join(", ")}`)] : []);
+      return approachList.replaceChildren(
+        ...run?.rockets.length > 1 ? [h("button", { onclick: () => choose(run.rockets.map(r => `${runOf(state.selected[0])}:${r}`)) }, `Compare ${run.rockets.join(", ")}`)] : [h("p", { className: "dim" }, "Needs two rockets of one run")]);
     }
     try {
       const answer = await api("/api/separation", { sources: state.selected, keep_out: keepOut() });
@@ -413,19 +411,19 @@ export function flightView(shared) {
     const shown = all.filter((a, i) => i < MAX_APPROACHES || all.findIndex(b => b.pair === a.pair) === i);
     if (best) {
       const inside = all.filter(a => a.sep < limit).length;
-      out.push(h("p", {}, h("b", {}, `${best.pair}: ${distance(best.sep)}`), ` at t ${format(best.t, 0.01)} s. `,
-        h("span", { className: inside ? "bad" : "" }, inside ? `Inside the keep-out distance: ${inside} of ${all.length} approaches.` : "Nothing came inside the keep-out distance.")));
-      const head = [["Rockets"], ["Time", "Click a time to zoom in on it"], ["Distance", "Between the centers of mass"], ["Relative speed"],
-        ["Altitude", "Of the first rocket"], ["Time inside", "How long they stayed inside the keep-out distance"], [""]];
+      out.push(h("p", {}, h("b", {}, `${best.pair}: ${distance(best.sep)}`), ` at t ${format(best.t, 0.01)} s   `,
+        h("span", { className: inside ? "bad" : "" }, inside ? `${inside} of ${all.length} inside keep-out` : "")));
+      const head = [["Rockets"], ["Time"], ["Distance", "Between the centers of mass"], ["Relative speed"],
+        ["Altitude", "Of the first rocket"], ["Time inside"], [""]];
       const cell = (text, className = "num") => h("td", { className }, text);
       const rows = shown.map(a => h("tr", {}, cell(a.pair, ""),
-        cell(h("button", { className: "link", title: "Zoom in on this approach", onclick: () => zoomTo(a) }, `${format(a.t, 0.01)} s`)),
+        cell(h("button", { className: "link", title: "Zoom in", onclick: () => zoomTo(a) }, `${format(a.t, 0.01)} s`)),
         cell(distance(a.sep), a.sep < limit ? "num bad" : "num"), cell(quantity(a.v_rel, "m/s")), cell(quantity(a.altitude, "m")),
         cell(a.sep < limit && a.inside ? quantity(a.inside, "s") : "–"), cell(a.note, "dim small")));
       out.push(h("div", { className: "scroll" }, h("table", {}, h("thead", {}, h("tr", {}, head.map(([text, title = ""], i) => h("th", { title, className: i ? "num" : "" }, text)))), h("tbody", {}, rows))));
-    } else if (!problems.length) out.push(h("p", {}, "The rockets were never in the air together."));
+    } else if (!problems.length) out.push(h("p", {}, "Never in the air together"));
     const more = all.length - shown.length;
-    out.push(h("p", { className: "dim small" }, `${more > 0 ? `${more} more not listed. ` : ""}Between centers of mass, so keep the limit well above the rockets' length. The sim has no collisions.`));
+    if (more > 0) out.push(h("p", { className: "dim small" }, `${more} more`));
     approachList.replaceChildren(...out);
   }
 
@@ -460,10 +458,10 @@ export function flightView(shared) {
       const flat = c.constant !== null && c.constant !== undefined;
       const y = h("button", { className: "y", title: c.help + (flat ? `\nconstant: ${format(c.constant)}` : ""), onclick: () => toggleY(c.name) },
         h("span", {}, c.name), h("small", {}, c.unit));
-      const x = h("button", { title: `Use ${c.name} as the x axis`, onclick: () => setX(c.name) }, "x");
+      const x = h("button", { title: "x axis", onclick: () => setX(c.name) }, "x");
       y.setAttribute("aria-pressed", used.ys.some(i => i.expr === c.name));
       x.setAttribute("aria-pressed", used.x.expr === c.name);
-      const drop = c.derived && h("button", { title: `Delete the channel ${c.name}`, onclick: () => deleteChannel(c.name) }, "✕");
+      const drop = c.derived && h("button", { className: "drop", title: "Delete", ariaLabel: `Delete ${c.name}`, onclick: () => deleteChannel(c.name) }, "✕");
       const row = h("div", { className: `channel${flat ? " flat" : ""}` }, y, x, drop || null);
       if (!groups.has(c.group)) groups.set(c.group, []);
       groups.get(c.group).push(row);
@@ -495,7 +493,7 @@ export function flightView(shared) {
   // ---- toolbar ----
 
   const command = specInput({ names, submit: runCommand, label: "New plot or channel",
-    placeholder: "Add a plot: mach vs altitude     or a channel: q_kpa = dyn_pressure/1000 [kPa]" });
+    placeholder: "Add plot or channel" });
 
   async function runCommand(text) {
     if (!text) return;
@@ -512,14 +510,6 @@ export function flightView(shared) {
 
   const eventBox = h("input", { type: "checkbox", checked: true, onchange: () => { state.events = eventBox.checked; state.cards.forEach(loadCard); } });
 
-  function resetZoom() {
-    state.zoom.clear();
-    for (const c of state.cards) {
-      c.chart.yZoom.clear();
-      zoomAll(c.xKey, null);
-    }
-  }
-
   const help = h("dialog", { className: "help" });
   function showHelp() {
     const table = rows => h("table", {}, rows.map(([a, b]) => h("tr", {}, h("td", {}, h("code", {}, a)), h("td", {}, b))));
@@ -528,7 +518,7 @@ export function flightView(shared) {
       ["thrust/(m*9.81) as T/W", "math, with a name"], ["Climb: ddt(altitude) [m/s]", "with a title and a unit"],
       ["sep", "distance between two rockets of the same run"], ["q_kpa = dyn_pressure/1000 [kPa]", "a new channel, only in the top box"],
     ]), h("h3", {}, "Mouse"), table([
-      ["drag", "zooms, together with the plots that have the same x axis"], ["double click", "undoes the zoom"], ["click a line's name", "hides it"],
+      ["drag", "zooms, together with the plots that have the same x axis"], ["double click", "undoes the zoom"], ["click a line's name", "hides it"], ["click a channel", "adds it to the outlined plot, x makes it the x axis"],
     ]), h("h3", {}, "Functions"), table(Object.entries(shared.plots.functions ?? {})),
     h("form", { method: "dialog" }, h("button", {}, "Close")));
     help.showModal();
@@ -537,12 +527,12 @@ export function flightView(shared) {
 
   const el = h("div", { className: "flight", hidden: true },
     h("aside", {},
-      h("h3", {}, "Flights"), h("label", { className: "pick" }, follow, "Always the newest"), search, flightList,
-      h("h3", {}, "Channels"), h("p", { className: "dim small" }, "Click one to add it to the outlined plot, or x to use it as the x axis."), channelSearch, channelList),
+      h("h3", {}, "Flights"), h("label", { className: "pick" }, follow, "Follow newest"), search, flightList,
+      h("h3", {}, "Channels"), channelSearch, channelList),
     h("div", { className: "content" },
       h("div", { className: "row toolbar" },
         h("label", {}, "View ", viewSelect), revert, saveButton, deleteButton, command.el,
-        h("label", {}, eventBox, "Event markers"), h("button", { onclick: resetZoom }, "Reset zoom"), h("button", { onclick: showHelp }, "Help")),
+        h("label", {}, eventBox, "Event markers"), h("button", { onclick: showHelp }, "Help")),
       empty, approaches, charts), help);
 
   /** Loads everything that depends on the chosen flights. */

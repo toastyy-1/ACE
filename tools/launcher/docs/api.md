@@ -181,3 +181,10 @@ problems: [text]}`. Series are thinned to about `points` points inside `range` w
 Table: `{columns: [{name, label, unit, kind: "parameter"|"metric", help}], rows: [{sample, id, state, values: [..]}],
 stats: {<column name>: {n, mean, std, min, p05, p50, p95, max}}}`. Parameter columns are named by their path. Metrics
 are the expressions under `metrics` in `plots.json`, each reduced to its last value.
+
+## Texts in the page
+
+The page guides by what can be seen and clicked, not by sentences. Name the action on the object it acts on (hover a
+stage: *Edit*), show a control only when it does something (*Reset zoom*), and put a default in the empty box. A key's
+`placeholder` in `config_keys.json` does that, `help` is a hover text for what the label can't say. Whole texts are for
+errors, warnings and results. An empty page gets a button for the next step.

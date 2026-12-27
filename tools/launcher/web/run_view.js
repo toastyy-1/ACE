@@ -127,8 +127,8 @@ function valuesPanel() {
   const table = h("table", { className: "values" });
   const filter = h("input", { type: "search", placeholder: "filter", ariaLabel: "Filter the values" });
   const list = h("div", { className: "checks" });
-  const chooser = h("details", {}, h("summary", {}, "Choose values"),
-    h("div", { className: "row" }, filter, h("button", { onclick: () => choose(LIVE_CHANNELS) }, "Use the defaults")), list);
+  const chooser = h("details", {}, h("summary", {}, "Values"),
+    h("div", { className: "row" }, filter, h("button", { onclick: () => choose(LIVE_CHANNELS) }, "Defaults")), list);
   let onChoose = () => {};
 
   function choose(names) {
@@ -185,8 +185,7 @@ function plotsPanel(onChange) {
   const view = h("select", { ariaLabel: "Plots" });
   const own = h("textarea", { rows: 3, spellcheck: false, value: recall("live-specs", ""), placeholder: "Speed: airspeed, climb_rate\naltitude vs downrange", ariaLabel: "Your own plots" });
   const grid = h("div", { className: "plots" });
-  const ownBox = h("details", { open: !!own.value }, h("summary", {}, "Your own plots"),
-    h("p", { className: "small dim" }, "One plot per line: Title: a, b as label [unit] vs x. Only a is needed."), own);
+  const ownBox = h("details", { open: !!own.value }, h("summary", {}, "Custom plots"), own);
 
   const specs = () => [...(plots.views[view.value] ?? []), ...own.value.split("\n").map(s => s.trim()).filter(Boolean)];
   view.onchange = () => { remember("live-view", view.value); onChange(); };
@@ -263,14 +262,14 @@ function plotsPanel(onChange) {
       }
     }));
   }
-  return { el: h("div", {}, ownBox, h("p", { className: "small dim" }, "Drag over a plot to zoom in, double click to see everything again."), grid), view, update, destroy: () => cards.forEach(c => c.chart.destroy()) };
+  return { el: h("div", {}, ownBox, grid), view, update, destroy: () => cards.forEach(c => c.chart.destroy()) };
 }
 
 /** Live data of one run. */
 function dataPanel(id, onChange) {
   let last = "";
   const rocket = h("select", { ariaLabel: "Rocket", onchange: () => onChange() });
-  const note = h("p", { className: "dim" }, "No data yet.");
+  const note = h("p", { className: "dim" }, "Waiting for data");
   const values = valuesPanel(), plots = plotsPanel(() => onChange());
   values.onChoose = () => onChange();
   values.chooser.addEventListener("toggle", () => { if (values.chooser.open) onChange(); });
@@ -291,13 +290,13 @@ function dataPanel(id, onChange) {
   async function update(run, force) {
     const wanted = sources(run);
     if (!wanted.length) {
-      setText(note, "No rocket records data, so there is nothing to show. Turn on “Export flight data” for a rocket, or tick “Record all rockets” when you start the run.");
+      setText(note, "No rocket records data");
       return show(false);
     }
     let now = "";
     try { now = await values.update(wanted); } catch (e) { if (!e.status) throw e; }
     show(now !== "");
-    setText(note, isActive(run) ? "No data yet." : "This run has no data.");
+    setText(note, isActive(run) ? "Waiting for data" : "No data");
     if (now && (force || now !== last)) await plots.update(wanted);
     last = now;
   }
@@ -314,7 +313,7 @@ function samplesPanel(run) {
   const head = h("tr"), body = h("tbody");
   const el = h("div", { className: "panel" },
     h("div", { className: "row" }, bar, text),
-    h("div", { className: "row" }, h("strong", {}, "Samples"), h("label", {}, "Show ", state), h("span", { className: "dim small" }, "Click a sample for its log and data.")),
+    h("div", { className: "row" }, h("strong", {}, "Samples"), h("label", {}, "Show ", state)),
     h("div", { className: "scroll samples" }, h("table", {}, h("thead", {}, head), body)));
 
   function progress(now) {
@@ -368,8 +367,8 @@ export function openRun(root, id) {
   const title = h("h2"), state = h("span"), time = h("span"), message = h("p"), about = h("span", { className: "dim" });
   const parent = h("a", { href: `#sim/runs/${id.split("/")[0]}`, hidden: !id.includes("/") }, "Back to the batch");
   const stop = h("button", { onclick: () => attempt("stop", async () => { stop.disabled = true; await api(`${runUrl(id)}/stop`, {}); }).finally(() => { stop.disabled = false; }) }, "Stop");
-  const analyze = h("a", {}, "Open in analysis");
-  const again = h("button", { title: "Runs the setup as it is now", onclick: runAgain }, "Run again");
+  const analyze = h("a", { className: "button" }, "Open in analysis");
+  const again = h("button", { onclick: runAgain }, "Run again");
   const place = h("div", { className: "runview" });
   root.replaceChildren(h("div", { className: "panel" }, h("div", { className: "row" }, title, state, time, stop, again, analyze, parent, about), message), place);
 

@@ -78,6 +78,8 @@ export class Chart {
     this.over = box.appendChild(document.createElement("canvas"));
     this.over.className = "over";
     this.yZoom = new Map();
+    this.unzoom = box.appendChild(Object.assign(document.createElement("button"), { type: "button", className: "unzoom", textContent: "Reset zoom", hidden: true, onclick: () => this.resetZoom() }));
+    for (const type of ["pointerdown", "dblclick"]) this.unzoom.addEventListener(type, e => e.stopPropagation());
     this.panels = [];
     this.observer = new ResizeObserver(() => this.draw());
     this.observer.observe(box);
@@ -86,7 +88,7 @@ export class Chart {
     box.addEventListener("pointerup", e => this.up(e));
     box.addEventListener("pointercancel", () => { this.drag = null; this.drawOver(null); });
     box.addEventListener("pointerleave", () => { if (!this.drag) hooks.onHover(null, null); });
-    box.addEventListener("dblclick", () => { this.yZoom.clear(); hooks.onZoom(null); });
+    box.addEventListener("dblclick", () => this.resetZoom());
   }
 
   destroy() { this.observer.disconnect(); }
@@ -146,6 +148,8 @@ export class Chart {
 
   setZoom(range) { this.xZoom = range; this.draw(); }
 
+  resetZoom() { this.yZoom.clear(); this.hooks.onZoom(null); }
+
   layout(width, height) {
     const n = Math.max(this.panels.length, 1);
     const h = (height - PAD.top - PAD.bottom - PAD.gap * (n - 1)) / n;
@@ -183,6 +187,7 @@ export class Chart {
   }
 
   draw() {
+    this.unzoom.hidden = !this.xZoom && !this.yZoom.size;
     if (!this.data || !this.box.clientWidth) return;
     this.layout(this.box.clientWidth, this.box.clientHeight);
     this.paint(this.prepare(this.main));
@@ -580,7 +585,6 @@ export function legend(el, chart, onToggle = () => {}) {
   el.replaceChildren(...series.map((s, i) => {
     const b = document.createElement("button");
     b.className = "legend-key";
-    b.title = "Hide or show";
     b.innerHTML = s.mark === "line"
       ? `<svg width="20" height="8" aria-hidden="true"><path d="M0 4H20" stroke="var(--${s.color})" stroke-width="2.5" stroke-dasharray="${s.dash.join(" ")}"/></svg>`
       : `<svg width="10" height="10" aria-hidden="true"><circle cx="5" cy="5" r="4" fill="var(--${s.color})"/></svg>`;
@@ -599,13 +603,13 @@ export function legend(el, chart, onToggle = () => {}) {
 
 /**
  * Two-sided bars as a table, for sensitivities.
- * rows: [{label, low, high, texts, title}], the bars go from middle to low and to high. heads: names of the columns
+ * rows: [{label, low, high, texts, title}], the bars go from middle to low and to high. heads: names of the columns, or [name, "low" or "high"] for the colour of a side
  */
 export function barTable(heads, rows, middle, [from, to]) {
   const make = (tag, text = "", className = "") => Object.assign(document.createElement(tag), { textContent: text, className });
   const share = v => 100 * (Math.min(to, Math.max(from, v)) - from) / (to - from || 1);
   const table = make("table", "", "bars"), head = table.createTHead().insertRow(), body = table.createTBody();
-  head.append(...heads.map((t, i) => make("th", t, i > 1 ? "num" : "")));
+  head.append(...heads.map((t, i) => make("th", [t].flat()[0], `${i > 1 ? "num" : ""} ${[t].flat()[1] ?? ""}`)));
   for (const row of rows) {
     const tr = body.insertRow(), cell = make("td", "", "track"), axis = make("i", "", "axis");
     tr.title = row.title ?? "";

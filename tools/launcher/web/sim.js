@@ -33,7 +33,6 @@ export function show(args) {
   if (view && view.id !== id && id) { view.destroy(); view = null; }
   if (id) (view ??= openRun(pages.view, id)).show(); else view?.hide();
   if (page === "batch") batch.show(); else batch.hide();
-  if (page === "run") loadSystem();
   shown = true;
   watchRuns();
 }
@@ -72,7 +71,7 @@ const config = new Proxy({}, {
   deleteProperty: (_, part) => { if (store.setup.config[part]) store.config[part] = {}; else delete store.config[part]; return true; },
 });
 
-let single, system = null, problems = [], checkNumber = 0;
+let single, problems = [], checkNumber = 0;
 
 function groups(part) {
   return store.schema[part].map(g => h("details", { open: !g.closed }, h("summary", {}, g.group),
@@ -85,8 +84,8 @@ function initSingle(root) {
   program.value = PROGRAMS[localStorage.getItem("program")] ? localStorage.getItem("program") : "raylib";
   single = {
     program,
-    label: h("input", { placeholder: "optional", autocomplete: "off" }),
-    interval: h("input", { placeholder: "as in the setup", inputMode: "decimal", autocomplete: "off", oninput: redraw }),
+    label: h("input", { autocomplete: "off" }),
+    interval: h("input", { placeholder: "as in setup", inputMode: "decimal", autocomplete: "off", oninput: redraw }),
     record: h("input", { type: "checkbox", onchange: redraw }),
     fast: h("input", { type: "checkbox", onchange: redraw }),
     button: h("button", { className: "primary", onclick: startSingle }, "Run"),
@@ -101,8 +100,7 @@ function initSingle(root) {
     h("div", { className: "panel runbox" }, h("h2", {}, "Run"),
       line("Program", program), line("Label", single.label), line("Export every", single.interval, "s"),
       h("label", {}, single.record, "Record all rockets"),
-      h("label", { title: "Sets the delay per step to 0" }, single.fast, "Full speed, no delay per step"),
-      h("p", { className: "small dim" }, "These apply to this run only, the setup stays as it is."),
+      h("label", { title: "No delay per step" }, single.fast, "Full speed"),
       h("div", { className: "row" }, single.button), single.notes)));
   subscribe(what => {
     if (what === "setup") {
@@ -114,8 +112,6 @@ function initSingle(root) {
     drawWarnings();
   });
 }
-
-const loadSystem = () => attempt("system", async () => { system = await api("/api/system"); drawWarnings(); });
 
 const check = debounce(async () => {
   const mine = ++checkNumber;
@@ -131,24 +127,27 @@ function warnings() {
   const { sim = {}, rocket } = store.config, rockets = rocket?.rockets ?? [], out = [];
   const headless = single.program.value === "headless", interval = intervalValue();
   const { max_time = 0, step_delay = 0.001, time_step = 0.01 } = sim, delay = single.fast.checked ? 0 : step_delay;
-  if (interval !== undefined && !(interval >= 0)) out.push(["bad", "Export every needs a number, 0 or more."]);
-  if (!(max_time > 0)) out.push(headless ? ["warn", "“Stop at” is 0, so this run goes on until you press Stop."] : ["dim", "“Stop at” is 0, so this run goes on until you close its window or press Stop."]);
+  single.interval.setAttribute("aria-invalid", interval !== undefined && !(interval >= 0));
+  if (!(max_time > 0)) { if (headless) out.push(["warn", "No stop time"]); }
   else if (delay > 0) {
-    const real = max_time / time_step * delay, text = `The delay per step makes this take at least ${duration(real)}.`;
-    if (headless && real > SLOW) out.push(["warn", `${text} Tick “Full speed” to skip the delay.`]); else out.push(["dim", text]);
+    const real = max_time / time_step * delay;
+    out.push([headless && real > SLOW ? "warn" : "dim", `Takes at least ${duration(real)}`]);
   }
-  if (!rockets.length) out.push(["warn", "The setup has no rockets."]);
-  else if (!single.record.checked && !rockets.some(r => r.track_data)) out.push(["warn", "No rocket records data, so there will be no live plots. Tick “Record all rockets” to get them."]);
-  if (system?.programs?.[single.program.value]?.built === false) out.push(["dim", "This program isn't built yet, so the first run takes a while longer."]);
-  const found = [...problems].sort((a, b) => (a.level === "error" ? 0 : 1) - (b.level === "error" ? 0 : 1));
-  for (const p of found.slice(0, 6)) out.push([p.level === "error" ? "bad" : "warn", p.text]);
-  if (found.length > 6) out.push(["warn", `And ${found.length - 6} more problems in the setup.`]);
+  if (!rockets.length) out.push(["bad", "No rockets"]);
+  else if (!single.record.checked && !rockets.some(r => r.track_data)) out.push(["warn", "No rocket records data"]);
+  const elsewhere = problems.filter(p => p.path.startsWith("rocket"));
+  for (const p of problems) if (!elsewhere.includes(p)) out.push([p.level === "error" ? "bad" : "warn", p.text]);
+  // the Rockets section shows these in full
+  for (const [level, className] of [["error", "bad"], ["warn", "warn"]]) {
+    const found = elsewhere.filter(p => p.level === level), at = found[0]?.path.match(/^rocket\.rockets\.(\d+)/)?.[1] ?? 0;
+    if (found.length) out.push([className, h("a", { href: `#rockets/${at}`, className, title: found.map(p => p.text).join("\n") }, `${found.length} ${level === "error" ? "error" : "warning"}${found.length > 1 ? "s" : ""} in Rockets`)]);
+  }
   return out;
 }
 
 function drawWarnings() {
   if (!store.config) return;
-  single.notes.replaceChildren(...warnings().map(([className, text]) => h("li", { className }, text)));
+  single.notes.replaceChildren(...warnings().map(([className, content]) => h("li", { className }, content)));
 }
 
 async function startSingle() {
@@ -172,14 +171,14 @@ const rows = new Map(), sizes = new Map();
 function initList(root) {
   list = {
     all: h("input", { type: "checkbox", ariaLabel: "Select all", onchange: () => { for (const r of rows.values()) if (!r.el.hidden) r.box.checked = list.all.checked && !r.box.disabled; drawSelected(); } }),
-    filter: h("input", { type: "search", placeholder: "label or setup", ariaLabel: "Filter the runs", oninput: () => drawList() }),
-    remove: h("button", { disabled: true, onclick: () => remove([...rows.values()].filter(r => r.box.checked && !r.el.hidden).map(r => r.run)) }, "Delete selected…"),
-    empty: h("p", { className: "dim" }, "Nothing here yet. Start a run or a batch first."),
+    filter: h("input", { type: "search", placeholder: "Search runs", ariaLabel: "Search runs", oninput: () => drawList() }),
+    remove: h("button", { hidden: true, onclick: () => remove([...rows.values()].filter(r => r.box.checked && !r.el.hidden).map(r => r.run)) }, "Delete selected…"),
+    empty: h("div", { className: "row" }, h("a", { className: "button", href: "#sim/run" }, "New run"), h("a", { className: "button", href: "#sim/batch" }, "New batch")),
     body: h("tbody"),
   };
   list.table = h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, list.all),
     ["Label", "Setup", "Kind", "Program", "State", "Started", "Duration", "Size", ""].map(t => h("th", {}, t)))), list.body);
-  root.append(h("div", { className: "panel" }, h("div", { className: "row" }, h("label", {}, "Filter ", list.filter), list.remove), list.empty, h("div", { className: "scroll" }, list.table)));
+  root.append(h("div", { className: "panel" }, list.bar = h("div", { className: "row" }, list.filter, list.remove), list.empty, h("div", { className: "scroll" }, list.table)));
 }
 
 function makeRow(run) {
@@ -188,7 +187,7 @@ function makeRow(run) {
     row.run.label = (await api(`${runUrl(run.id)}/label`, { label: label.value.trim() })).label;
   }) });
   const cells = Array.from({ length: 7 }, () => h("td"));
-  const analyze = h("a", { href: analysisLink(run) }, "Analysis"), del = h("button", { onclick: () => remove([row.run]) }, "Delete…");
+  const analyze = h("a", { href: analysisLink(run) }, "Analysis"), del = h("button", { className: "drop", onclick: () => remove([row.run]) }, "Delete…");
   const el = h("tr", {}, h("td", {}, box), h("td", {}, label), cells, h("td", {}, h("span", { className: "row" }, h("a", { href: `#sim/runs/${run.id}` }, "Open"), analyze, del)));
   const row = { run, el, box, label, cells, del };
   return row;
@@ -216,7 +215,7 @@ function drawList() {
     row.el.hidden = !`${run.label ?? ""} ${run.setup} ${run.id}`.toLowerCase().includes(words);
   }
   list.empty.hidden = runs.length > 0;
-  list.table.hidden = !runs.length;
+  list.table.hidden = list.bar.hidden = !runs.length;
   drawSelected();
   fillSizes();
 }
@@ -242,8 +241,8 @@ async function fillSizes() {
 function drawSelected() {
   const n = [...rows.values()].filter(r => r.box.checked && !r.el.hidden).length;
   if (!n) list.all.checked = false;
-  list.remove.disabled = !n;
-  list.remove.textContent = n ? `Delete ${n} selected…` : "Delete selected…";
+  list.remove.hidden = !n;
+  list.remove.textContent = `Delete ${n}…`;
 }
 
 async function remove(chosen) {

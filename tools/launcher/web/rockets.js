@@ -32,7 +32,8 @@ const rocket = () => rockets()[chosen];
 const readonly = () => store.setup?.readonly ?? true;
 const pathOf = (i, s) => `rocket.rockets.${i}` + (s === undefined ? "" : `.stage.${s}`);
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
-const button = (text, title, onclick, disabled = false) => h("button", { type: "button", title, ariaLabel: title, onclick, disabled: disabled || readonly() }, text);
+// the hover text is only for symbols, a word says it already
+const button = (text, about, onclick, disabled = false) => h("button", { type: "button", title: text.length > 1 ? "" : about, ariaLabel: about, onclick, disabled, hidden: readonly() }, text);
 
 // ---- editing the config ----
 
@@ -144,9 +145,10 @@ function renderList() {
     if (i === chosen) a.setAttribute("aria-current", "true");
     return h("li", {}, a);
   }));
+  $.list.hidden = !rockets().length;
   if (hadFocus) $.list.querySelector("[aria-current]")?.focus();
-  const last = rockets().length - 1, none = readonly() || last < 0;
-  $.add.disabled = readonly();
+  const last = rockets().length - 1, none = last < 0;
+  for (const b of [$.add, $.copy, $.up, $.down, $.remove]) b.hidden = readonly();
   $.copy.disabled = none;
   $.up.disabled = none || chosen === 0;
   $.down.disabled = none || chosen === last;
@@ -166,7 +168,7 @@ function choices() {
 
 /** What the thrust curve of a stage looks like, with buttons to change it. */
 function curvePanel(s) {
-  const plot = curvePlot(), problem = h("p", { className: "bad small" }), edit = button("Edit curve…", "Edit this thrust curve as text", () => openCurve(s, current()));
+  const plot = curvePlot(), problem = h("p", { className: "bad small" }), edit = button("Edit curve…", "Edit curve", () => openCurve(s, current()));
   const current = () => store.setup.curves.find(c => c.file === s.thrust_curve);
   let shown = null;
   const show = () => {
@@ -175,12 +177,12 @@ function curvePanel(s) {
     shown = curve;
     plot.show(curve?.points ?? []);
     problem.textContent = curve?.problem ?? "";
-    edit.disabled = readonly() || !curve;
+    edit.disabled = !curve;
   };
   show();
   live.push(show);
   plots.push(plot);
-  return h("div", { className: "curvepanel" }, plot.el, problem, h("div", { className: "row" }, edit, button("New curve…", "Make a new thrust curve for this stage", () => openCurve(s, null))));
+  return h("div", { className: "curvepanel" }, plot.el, problem, h("div", { className: "row" }, edit, button("New curve…", "New curve", () => openCurve(s, null))));
 }
 
 function openCurve(s, curve) {
@@ -209,7 +211,7 @@ function groupBox(group, target, base, { facts, onEdit }) {
   };
   if (!applies(group, facts())) {
     if (!group.optional || !present) return null;
-    return h("p", { className: "warn" }, `${group.group} don't work with this shape, so the sim ignores them. `, button("Remove them", `Remove the ${group.group.toLowerCase()}`, toggle));
+    return h("p", { className: "warn row" }, `${group.group}: ignored for this shape`, button("Remove", `Remove the ${group.group.toLowerCase()}`, toggle));
   }
 
   const options = { readonly: readonly(), onChange: onEdit }, lists = choices();
@@ -266,8 +268,8 @@ function stageForm(s, i, count) {
   describe();
   live.push(describe);
   const buttons = h("div", { className: "stagebuttons" },
-    button("↑", `Move stage ${i + 1} up the list, to burn earlier`, () => moveStage(i, -1, 0), i === 0),
-    button("↓", `Move stage ${i + 1} down the list, to burn later`, () => moveStage(i, 1, 1), i === count - 1),
+    button("↑", "Burn earlier", () => moveStage(i, -1, 0), i === 0),
+    button("↓", "Burn later", () => moveStage(i, 1, 1), i === count - 1),
     button("Duplicate", `Duplicate stage ${i + 1}`, () => editStages(i + 1, 0, [structuredClone(s)])),
     button("Remove", `Remove stage ${i + 1}`, () => { if (confirm(`Remove stage ${i + 1}?`)) editStages(i, 1); }, count === 1));
   const details = h("details", { open: open[i] ?? false }, h("summary", {}, `Stage ${i + 1} `, about),
@@ -289,6 +291,7 @@ function keepPlace(fn) {
   const box = [...$.edit.querySelectorAll("[data-path]")].find(q => q.dataset.path === path), next = box && controls(box)[nth];
   next?.focus({ preventScroll: true });
   if (next && typeof cursor === "number") next.setSelectionRange(cursor, cursor);
+  if (!path && el?.isConnected) el.focus({ preventScroll: true });
   $.edit.scrollTop = top;
 }
 
@@ -299,12 +302,14 @@ function renderForm() {
   plots = [];
   live = [];
   const r = rocket(), stages = r?.stage ?? [];
-  if (!r) return $.edit.replaceChildren(h("p", {}, "This setup has no rockets. Add one on the left."));
+  if (!r) return $.edit.replaceChildren(button("Add rocket", "Add rocket", addRocket));
+  const name = h("h2"), rename = () => { name.textContent = r.name || "Rocket"; };
+  rename();
+  live.push(rename);
   $.edit.replaceChildren(
-    ...[readonly() && h("p", { className: "panel" }, `${store.setup.name} is read only. Use "Copy to new…" at the top to make a setup you can change.`)].filter(Boolean),
+    h("div", { className: "row stagehead" }, name, h("div", { className: "actions" }, $.up, $.down, $.copy, $.remove)),
     h("div", { className: "panel" }, ...rocketForm(r).filter(Boolean)),
-    h("div", { className: "row stagehead" }, h("h2", {}, "Stages"), h("span", { className: "dim small" }, "The first one is the booster and burns first."),
-      button("Add stage", "Add a stage on top", addStage)),
+    h("div", { className: "row stagehead" }, h("h2", {}, "Stages"), button("Add stage", "Add stage", addStage)),
     ...stages.map((s, i) => stageForm(s, i, stages.length)));
 }
 
@@ -327,9 +332,10 @@ function focusPath(path, nth) {
 function renderPicture() {
   const vehicle = checked?.vehicles?.[chosen], drawable = vehicle?.shapes?.length > 0, thin = drawable && isThin(vehicle);
   $.stretchrow.hidden = !thin;
-  if (!drawable) return $.picture.replaceChildren(h("p", { className: "dim" }, "Nothing to draw yet. Give the stages a radius and a length."));
-  $.picture.replaceChildren(drawVehicle(vehicle, { stage, stretch: thin && $.stretch.checked, onStage: i => focusPath(pathOf(chosen, i)) }),
-    h("p", { className: "small dim" }, "The filled part is propellant. Click a stage to edit it."));
+  if (!drawable) return $.picture.replaceChildren(h("p", { className: "dim" }, "No radius or length yet"));
+  const focused = [...$.picture.querySelectorAll(".stage")].indexOf(document.activeElement);
+  $.picture.replaceChildren(drawVehicle(vehicle, { stage, stretch: thin && $.stretch.checked, action: readonly() ? "View" : "Edit", onStage: i => focusPath(pathOf(chosen, i)) }));
+  if (focused >= 0) $.picture.querySelectorAll(".stage")[focused]?.focus();
 }
 
 /** For a key the sim ignores and that has no input here, so there is no other way to get rid of it. */
@@ -343,9 +349,9 @@ function renderProblems() {
   const mine = problemsOf(chosen), general = [...store.setup.problems.filter(p => p.path === "rocket"), ...(checked?.problems ?? []).filter(p => /^rocket\.(?!rockets\.\d)/.test(p.path))];
   // every text starts with the rocket's name, which is clear here
   const short = text => text.replace(`${rocket()?.name}, `, "").replace(`${rocket()?.name}: `, "").replace(/^stage/, "Stage");
-  const lists = [["error", "Errors", "bad"], ["warn", "Warnings", "warn"]].map(([level, title, className]) => {
+  const lists = [["error", "bad"], ["warn", "warn"]].map(([level, className]) => {
     const found = [...general, ...mine].filter(p => p.level === level);
-    return found.length ? [h("h3", { className }, title), h("ul", {}, found.map(p => h("li", {}, h("button", { type: "button", className: "link", onclick: () => focusPath(p.path) }, short(p.text)), removeButton(p))))] : [];
+    return found.length ? [h("ul", { className }, found.map(p => h("li", { className: "row" }, h("button", { type: "button", className: "link", onclick: () => focusPath(p.path) }, short(p.text)), removeButton(p))))] : [];
   });
   $.problems.replaceChildren(...lists.flat());
   for (const el of $.edit.querySelectorAll(".key")) {
@@ -410,11 +416,11 @@ const visible = () => !$.root.hidden;
 export function init(root) {
   $.root = root;
   $.list = h("ul", { className: "rocketlist" });
-  $.add = button("Add", "Add a rocket", addRocket);
-  $.copy = button("Duplicate", "Duplicate this rocket. The copy starts a little away from it, because rockets at the same place collide", () => insertRocket(structuredClone(rocket()), chosen + 1));
-  $.up = button("↑", "Move this rocket up", () => moveRocket(-1));
-  $.down = button("↓", "Move this rocket down", () => moveRocket(1));
-  $.remove = button("Remove", "Remove this rocket", removeRocket);
+  $.add = button("Add", "Add rocket", addRocket);
+  $.copy = button("Duplicate", "Duplicate rocket", () => insertRocket(structuredClone(rocket()), chosen + 1));
+  $.up = button("↑", "Move up", () => moveRocket(-1));
+  $.down = button("↓", "Move down", () => moveRocket(1));
+  $.remove = button("Remove", "Remove rocket", removeRocket);
   $.edit = h("div", { className: "edit" });
   $.picture = h("div", {});
   $.stretch = h("input", { type: "checkbox", checked: localStorage.getItem("stretch") === "1", onchange: () => { localStorage.setItem("stretch", $.stretch.checked ? "1" : "0"); renderPicture(); } });
@@ -423,8 +429,7 @@ export function init(root) {
   $.stats = h("div", { className: "stats" });
   root.replaceChildren(h("div", { className: "rockets" },
     h("aside", { className: "list" },
-      h("h2", { title: "The sim updates the rockets in this order every step, so a later one sees the earlier ones one step ahead" }, "Rockets"),
-      h("div", { className: "row" }, $.add, $.copy, $.up, $.down, $.remove), $.list),
+      h("div", { className: "row listhead" }, h("h2", {}, "Rockets"), $.add), $.list),
     $.edit,
     h("aside", { className: "look" }, $.picture, $.stretchrow, $.problems, $.stats)));
 

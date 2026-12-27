@@ -48,32 +48,40 @@ function symbol(kind, x, y) {
   return kind === "cm" ? svg("g", {}, circle, svg("path", { class: "mark cross", d: `M${x - 5} ${y}h10M${x} ${y - 5}v10` })) : circle;
 }
 
-/** The picture. options: {stage: index to highlight, stretch, onStage(index)} */
-export function drawVehicle(vehicle, { stage = null, stretch = false, onStage } = {}) {
+/** The picture. options: {stage: index to highlight, stretch, action: what a click on a stage does, onStage(index)} */
+export function drawVehicle(vehicle, { stage = null, stretch = false, action = "Edit", onStage } = {}) {
   const { along, across, widest, length } = scale(vehicle, stretch), { centre } = VIEW;
   const top = (VIEW.height - length * along) / 2;
   const px = ([x, y]) => `${(centre + y * across).toFixed(2)},${(top + x * along).toFixed(2)}`;
-  const picture = svg("svg", { class: "vehicle", viewBox: `0 0 ${VIEW.width} ${VIEW.height}`, role: "img",
+  const picture = svg("svg", { class: "vehicle", viewBox: `0 0 ${VIEW.width} ${VIEW.height}`, role: "group",
     "aria-label": `${vehicle.name}, ${number(vehicle.length)} m long` });
 
-  for (const shape of vehicle.shapes) {
-    const isStage = Number.isInteger(shape.stage) && shape.part !== "nose";
-    const el = svg("polygon", { class: `${shape.part}${isStage && shape.stage % 2 ? " odd" : ""}`, points: shape.points.map(px).join(" ") });
-    if (isStage) {
-      if (shape.stage === stage) el.classList.add("chosen");
-      el.classList.add("pick");
-      el.onclick = () => onStage?.(shape.stage);
+  // everything of a stage is one button, and the tag over it says what a click does
+  const stages = new Map(), tag = svg("g", { class: "tag" }, svg("rect", { x: -20, y: -10, width: 40, height: 20, rx: 3 }), svg("text", { y: 4, "text-anchor": "middle" }, action));
+  function stageGroup(i) {
+    if (!stages.has(i)) {
+      const el = svg("g", { class: `stage${i % 2 ? " odd" : ""}${i === stage ? " chosen" : ""}`, role: "button", tabindex: 0, "aria-label": `${action} stage ${i + 1}` });
+      el.onclick = () => onStage?.(i);
+      el.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onStage?.(i); } };
+      el.onpointerenter = el.onfocus = () => { tag.setAttribute("transform", `translate(${centre} ${middles.get(i) ?? 0})`); tag.classList.add("on"); };
+      el.onpointerleave = el.onblur = () => tag.classList.remove("on");
+      stages.set(i, el);
     }
-    picture.append(el);
+    return stages.get(i);
+  }
+  const middles = new Map(vehicle.shapes.filter(s => s.part === "body").map(s => {
+    const xs = s.points.map(p => p[0]);
+    return [s.stage, top + (Math.min(...xs) + Math.max(...xs)) / 2 * along];
+  }));
+
+  for (const shape of vehicle.shapes) {
+    const el = svg("polygon", { class: shape.part, points: shape.points.map(px).join(" ") });
+    (Number.isInteger(shape.stage) && shape.part !== "nose" ? stageGroup(shape.stage) : picture).append(el);
   }
 
   const half = widest * across;
-  for (const shape of vehicle.shapes.filter(s => s.part === "body")) {
-    const xs = shape.points.map(p => p[0]), y = top + (Math.min(...xs) + Math.max(...xs)) / 2 * along;
-    const label = svg("text", { class: `pick${shape.stage === stage ? " chosen" : ""}`, x: centre - half - 10, y: y + 4, "text-anchor": "end" }, `Stage ${shape.stage + 1}`);
-    label.onclick = () => onStage?.(shape.stage);
-    picture.append(label);
-  }
+  for (const [i, y] of middles) stageGroup(i).append(svg("text", { x: centre - half - 10, y: y + 4, "text-anchor": "end" }, `Stage ${i + 1}`));
+  picture.append(...stages.values());
 
   const marks = [...vehicle.marks].sort((a, b) => a.x - b.x), ys = marks.map(m => top + m.x * along);
   for (const [i, y] of spread(ys).entries()) {
@@ -88,5 +96,6 @@ export function drawVehicle(vehicle, { stage = null, stretch = false, onStage } 
   if (bar > 0) picture.append(
     svg("path", { class: "scale", d: `M4 ${bottom}h8M8 ${bottom}v${-bar * along}M4 ${bottom - bar * along}h8` }),
     svg("text", { x: 16, y: bottom - bar * along / 2 + 4 }, `${number(bar)} m`));
+  picture.append(tag);
   return picture;
 }

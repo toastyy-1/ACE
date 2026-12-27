@@ -1,7 +1,7 @@
 /* the Analysis section */
 #analysis { display: flex; flex-direction: column; overflow: hidden; }
 #analysis .subtabs { padding: 8px 12px; border-bottom: 1px solid var(--line); }
-#analysis p a, #analysis .top a { color: var(--accent); }
+#analysis .top a { color: var(--accent); }
 
 #analysis .flight { flex: 1; min-height: 0; display: flex; }
 #analysis aside { width: 270px; flex: none; display: flex; flex-direction: column; padding: 10px; border-right: 1px solid var(--line); background: var(--surface); }
@@ -32,6 +32,11 @@
 #analysis .charts { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr)); }
 #analysis .card { margin: 0; min-width: 0; }
 #analysis .card.active { border-color: var(--accent); }
+#analysis .card > p:empty { display: none; }
+/* tools show up on what the mouse or the keyboard is on */
+@media (hover: hover) {
+  #analysis .flight .card:not(:hover, :focus-within, .active) .top button { opacity: 0; }
+}
 #analysis .card.wide { grid-column: 1 / -1; }
 @media (min-width: 1010px) { #analysis .tall-card { grid-row: span 2; } }
 #analysis .top { margin-bottom: 4px; }
@@ -52,7 +57,6 @@
 #analysis .legend-key span { min-width: 75px; text-align: left; }
 #analysis .at { min-height: 18px; }
 #analysis .legend-key[aria-pressed=false] { color: var(--text-2); text-decoration: line-through; }
-#analysis .plot { cursor: crosshair; touch-action: none; }
 #analysis .plot canvas { position: absolute; inset: 0; }
 
 #analysis .batch table { font-size: 13px; }
@@ -69,15 +73,19 @@
 #analysis th .quiet { padding: 0; }
 #analysis .heat td, #analysis .heat th { border: 1px solid var(--surface); padding: 4px 8px; text-align: right; }
 
+#analysis .heat .over-columns { text-align: center; }
+#analysis .heat th[rowspan] { vertical-align: bottom; }
+
 #analysis .bars { width: 100%; }
 #analysis .bars .track { position: relative; width: 45%; min-width: 160px; }
 #analysis .bars .track + td { padding-left: 12px; }
 #analysis .bars .track i { position: absolute; top: 5px; bottom: 5px; }
-#analysis .bars .low { background: var(--s1); }
-#analysis .bars .high { background: var(--s2); }
+#analysis .bars .track .low { background: var(--s1); }
+#analysis .bars .track .high { background: var(--s2); }
 #analysis .bars .track .axis { top: 0; bottom: 0; border-left: 1px solid var(--text-2); }
-#analysis b.low, #analysis b.high { padding: 0 4px; border-bottom: 3px solid var(--s1); }
-#analysis b.high { border-color: var(--s2); }
+#analysis .bars th.low { color: var(--s1); background: none; }
+#analysis .bars th.high { color: var(--s2); background: none; }
+#analysis .bars th:nth-child(2) { text-align: center; font-weight: 400; }
 #analysis .help td { white-space: normal; vertical-align: top; }
 
 @media (max-width: 800px) { #analysis .flight { display: block; overflow: auto; } #analysis aside { width: auto; height: 420px; border-right: 0; } }
