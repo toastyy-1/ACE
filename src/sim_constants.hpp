@@ -24,6 +24,7 @@ constexpr double R_d  = 287.05287;
 constexpr double p_b  = 1.2250;
 constexpr double p_sl = 101325.0;
 constexpr double GROUND_FRICTION_COEFF = 0.8;
+constexpr double MAX_IMPACT_SPEED = 10.0;
 
 // Unit Conversions
 constexpr double M_TO_KM   = 1.0e-3;

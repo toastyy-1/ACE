@@ -395,7 +395,7 @@ class Rocket {
     void export_state(double t, double m, double m_fuel, bool on_ground, const Vec3& M_aero, const Vec3& M_thrust);
 
     // kinematic helpers
-    void apply_ground_dynamics(double m_end, double dt);
+    void apply_ground_dynamics(double m_end, double dt, double t);
 
     // every acceleration (ECI) and every torque about the CoM (body) acting on the rocket
     KinematicModifier kinematic_state(double m_i, const Vec3& r_i, const Vec3& v_i, const Quat& q_i, const Vec3& w_i, const RocketProps& props, double t_burn, double t); // gravity + drag + thrust + rcs + debug force

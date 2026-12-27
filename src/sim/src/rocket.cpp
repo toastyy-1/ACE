@@ -7,6 +7,7 @@
 #include "flight-controller-api/fc_api.h"
 #include <cmath>
 #include <algorithm>
+#include <cstdio>
 #include <filesystem>
 #include <iostream>
 #include <string>
@@ -237,8 +238,9 @@ static Vec3 contact_vel_change(const Vec3& r_c, const Vec3& J, const Mat3& I_inv
  * specific ground dynamics are applied when the rocket is on the ground
  * @param m_end the current mass at the final step of rk4
  * @param dt time step
+ * @param t sim time
  */
-void Rocket::apply_ground_dynamics(double m_end, double dt) {
+void Rocket::apply_ground_dynamics(double m_end, double dt, double t) {
     // the ground supplies whatever force keeps the rocket riding along with the surface
     Vec3 w_earth = {0, 0, planet::EARTH.rotation_rate};
     a = w_earth.cross(w_earth.cross(r));
@@ -264,6 +266,14 @@ void Rocket::apply_ground_dynamics(double m_end, double dt) {
     // ground pushes when the contact point moves into it
     double v_into_gnd = v_contact.dot(up_body);
     if (v_into_gnd < 0) {
+        // too fast
+        double impact_speed = v_contact.mag();
+        if (!exploded && impact_speed > consts::MAX_IMPACT_SPEED) {
+            exploded = true;
+            std::printf("CRASH at t = %.2f s: %s hit the ground at %.1f m/s\n", t, name.c_str(), impact_speed);
+            std::fflush(stdout);
+        }
+
         Vec3 impulse_body = up_body * (-v_into_gnd / contact_vel_change(r_contact_from_cm, up_body, I_inv, m_end).dot(up_body));
 
         // friction stops the contact point sliding
@@ -443,7 +453,7 @@ void Rocket::update_dynamics_6DoF_RK4(double current_time) {
     // update acceleration of the body as consistent with RK4
     if (on_ground) {
         // apply dynamics to body but special because its touching the ground
-        apply_ground_dynamics(m_end, dt);
+        apply_ground_dynamics(m_end, dt, t_end);
     }
     else {
         // calculate RK4 total acceleration vector
