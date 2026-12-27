@@ -95,7 +95,7 @@ function openDialog(el, rockets, inherit) {
     h("fieldset", { className: "uses" }, h("legend", {}, "Needed for"), uses.map(useBox)),
     h("div", { className: "checks" }, [...Map.groupBy(entries, e => e.group)].map(([group, items]) => h("fieldset", {}, h("legend", {}, group), items.map(entryBox)))),
     h("div", { className: "row" }, h("button", { type: "button", className: "primary", onclick: () => dialog.close() }, "Done"),
-      reset("All", inherit ? entries.map(e => e.name) : undefined), inherit ? reset("As in setup", undefined) : null));
+      reset("All", inherit ? entries.map(e => e.name) : undefined), reset("None", [TIME]), inherit ? reset("As in setup", undefined) : null));
   dialog.onclose = () => { dialog.remove(); el.focus(); };
   document.body.append(dialog);
   show();

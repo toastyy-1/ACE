@@ -261,12 +261,9 @@ class Pages(unittest.TestCase):
                          .find_element(By.TAG_NAME, "input"))
 
     def only(self, *names):
-        """Unchecks everything in the columns dialog but these."""
-        self.find(".columnsdialog")
-        for label in [e.text for e in self.browser.find_elements(By.CSS_SELECTOR, ".columnsdialog .checks label")]:
-            box = self.columns_box(label)
-            if box.is_selected() and box.is_enabled():
-                box.click()
+        """Turns everything off in the columns dialog but these."""
+        self.click("None", ".columnsdialog")
+        self.assertIn("1 of ", self.find(".columnsdialog").text)
         for name in names:
             self.columns_box(name).click()
 
