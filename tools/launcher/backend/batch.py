@@ -1,0 +1,441 @@
+"""Batches of headless runs: Monte Carlo, sweeps and sensitivity studies."""
+
+import itertools
+import json
+import math
+import re
+import shutil
+import statistics
+import time
+import zlib
+from concurrent.futures import ThreadPoolExecutor, wait
+
+import numpy as np
+
+from . import csvdata, layout, runs, setups
+from .layout import ApiError, check_name, read_json, run_dir, write_json, write_text
+
+KINDS = {"monte_carlo": "Monte Carlo", "sweep": "Sweep", "sensitivity": "Sensitivity study"}
+MAX_SAMPLES = 5000
+PREVIEW_ROWS = 50
+SAMPLE_LOG_LINES = 2000
+ROW_BYTES = 760        # about one row of one rocket in the .npy file, the CSV isn't kept
+LARGE_BATCH = 5e9      # bytes, more than this gets a warning
+LOG_EVERY = 10.0       # seconds between progress lines
+IMU_SEED = "imu.seed"
+
+# ---------------------------------------------------------------------------
+# parameters
+# ---------------------------------------------------------------------------
+
+
+def key_pattern(path):
+    """A path with * for its list positions, so it can be looked up in LIMITS."""
+    return re.sub(r"\.\d+(?=\.|$)", ".*", path)
+
+
+def read_limits():
+    """{key pattern: its entry in config_keys.json}, for types and limits."""
+    schema = read_json(layout.DEFINITIONS / "config_keys.json", {})
+    prefixes = {"sim": "sim.", "imu": "imu.", "rocket": "rocket.rockets.*.", "stage": "rocket.rockets.*.stage.*."}
+    limits = {}
+    for section, prefix in prefixes.items():
+        for key in (key for group in schema.get(section, []) for key in group["keys"]):
+            limits[prefix + key["key"] + (".*" if key["type"] == "vector" else "")] = key
+    for scale in ("thrust_scale", "burn_time_scale"):
+        limits[prefixes["stage"] + scale] = {"key": scale, "above": 0}
+    return limits
+
+
+LIMITS = read_limits()
+
+
+def is_number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def tidy(path, value):
+    """A value as it goes into the YAML: whole for integer keys, else without float noise."""
+    if LIMITS.get(key_pattern(path), {}).get("type") == "integer":
+        return round(value)
+    return float(f"{value:.12g}")
+
+
+def out_of_limits(path, value):
+    """What is wrong with a value, or None."""
+    limit = LIMITS.get(key_pattern(path), {})
+    if "above" in limit and value <= limit["above"]:
+        return f"at or below {limit['above']}"
+    if "min" in limit and value < limit["min"]:
+        return f"below {limit['min']}"
+    if "max" in limit and value > limit["max"]:
+        return f"above {limit['max']}"
+    return None
+
+
+# ---------------------------------------------------------------------------
+# samples
+# ---------------------------------------------------------------------------
+def spread_of(variation, nominal):
+    """The spread in the parameter's own unit."""
+    spread = abs(variation["spread"])
+    return abs(nominal) * spread / 100 if variation.get("relative") else spread
+
+
+def monte_carlo(definition, variations, nominals):
+    count, seed = definition["samples"], definition["seed"]
+    columns = {}
+    for variation in variations:
+        path = variation["path"]
+        # each path has its own generator, so adding one leaves the values of the others alone
+        rng = np.random.default_rng([seed, zlib.crc32(path.encode())])
+        unit = rng.random(count)
+        if definition.get("sampling") == "latin_hypercube":
+            unit = (rng.permutation(count) + unit) / count
+        spread = spread_of(variation, nominals[path])
+        if variation.get("distribution", "normal") == "uniform":
+            offsets = 2 * unit - 1
+        else:
+            normal = statistics.NormalDist()
+            offsets = [normal.inv_cdf(u) for u in np.clip(unit, 1e-12, 1 - 1e-12)]
+        columns[path] = [tidy(path, nominals[path] + spread * float(o)) for o in offsets]
+    if definition.get("vary_imu_seed"):
+        rng = np.random.default_rng([seed, zlib.crc32(IMU_SEED.encode())])
+        columns[IMU_SEED] = [int(n) for n in rng.integers(1, 2**31 - 1, count)]
+    return [dict(zip(columns, row)) for row in zip(*columns.values())]
+
+
+def sweep_values(variation):
+    if "values" in variation:
+        values = variation["values"]
+    else:
+        values = np.linspace(variation["from"], variation["to"], variation["count"]).tolist()
+    return list(dict.fromkeys(tidy(variation["path"], v) for v in values))
+
+
+def sweep(definition, variations, nominals):
+    paths = [v["path"] for v in variations]
+    return [dict(zip(paths, combination)) for combination in itertools.product(*map(sweep_values, variations))]
+
+
+def sensitivity(definition, variations, nominals):
+    nominal = {v["path"]: tidy(v["path"], nominals[v["path"]]) for v in variations}
+    samples = [nominal]
+    for variation in variations:
+        path = variation["path"]
+        spread = spread_of(variation, nominals[path])
+        samples += [{**nominal, path: tidy(path, nominals[path] + sign * spread)} for sign in (-1, 1)]
+    return samples
+
+
+GENERATORS = {"monte_carlo": monte_carlo, "sweep": sweep, "sensitivity": sensitivity}
+
+
+# ---------------------------------------------------------------------------
+# checks
+# ---------------------------------------------------------------------------
+def check_variation(kind, variation, name):
+    """What is missing in one variation, as a list of texts."""
+    if kind != "sweep":
+        if not is_number(variation.get("spread")):
+            return [f"{name}: enter a spread"]
+        if variation.get("distribution", "normal") not in ("normal", "uniform"):
+            return [f"{name}: the distribution has to be normal or uniform"]
+        return []
+    if "values" in variation:
+        values = variation["values"]
+        if not isinstance(values, list) or not values or not all(map(is_number, values)):
+            return [f"{name}: enter a list of numbers"]
+        return []
+    if not is_number(variation.get("from")) or not is_number(variation.get("to")):
+        return [f"{name}: enter the range to sweep"]
+    if not isinstance(variation.get("count"), int) or not 1 <= variation["count"] <= MAX_SAMPLES:
+        return [f"{name}: the number of steps has to be from 1 to {MAX_SAMPLES}"]
+    return []
+
+
+def sample_count(definition, variations):
+    if definition["kind"] == "monte_carlo":
+        return definition["samples"]
+    if definition["kind"] == "sweep":
+        return math.prod(len(sweep_values(v)) for v in variations)
+    return 1 + 2 * len(variations)
+
+
+def check(definition, known):
+    """What keeps a batch from starting, as texts. `known` is {path: parameter}."""
+    kind = definition.get("kind")
+    if kind not in KINDS:
+        return [f"the kind has to be one of {', '.join(KINDS)}"]
+    problems = []
+    max_time, interval = definition.get("max_time"), definition.get("export_interval", 1.0)
+    if not is_number(max_time) or max_time <= 0:
+        problems.append("Set a stop time above 0, otherwise the samples never end")
+    if not is_number(interval) or interval < 0:
+        problems.append("The export interval can't be negative")
+    if kind == "monte_carlo":
+        if not isinstance(definition.get("samples"), int) or definition["samples"] < 1:
+            problems.append("Set the number of samples")
+        if not isinstance(definition.get("seed"), int) or definition["seed"] < 0:
+            problems.append("The seed has to be a whole number from 0")
+        if definition.get("sampling", "random") not in ("random", "latin_hypercube"):
+            problems.append("The sampling has to be random or latin_hypercube")
+    if not isinstance(definition.get("workers", 1), int) or definition.get("workers", 1) < 1:
+        problems.append("At least 1 sample has to run at a time")
+
+    variations = definition.get("variations")
+    if not isinstance(variations, list) or not all(isinstance(v, dict) for v in variations):
+        return [*problems, "The variations have to be a list"]
+    if not variations and not (kind == "monte_carlo" and definition.get("vary_imu_seed")):
+        problems.append("Add at least one parameter to vary")
+    seen = {IMU_SEED: "the IMU seed option"} if kind == "monte_carlo" and definition.get("vary_imu_seed") else {}
+    for variation in variations:
+        path = variation.get("path")
+        if path not in known:
+            problems.append(f"{path} is not a number in this setup" if path else "Choose a parameter for every variation")
+            continue
+        name = known[path]["label"]
+        if path in seen:
+            problems.append(f"{name} is varied by {seen[path]}" if path == IMU_SEED and seen[path] else f"{name} is in the list twice")
+        seen[path] = None
+        problems += check_variation(kind, variation, name)
+    if not problems and (count := sample_count(definition, variations)) > MAX_SAMPLES:
+        problems.append(f"{count} samples are too many, {MAX_SAMPLES} is the limit")
+    return problems
+
+
+def find_warnings(definition, samples, config, known):
+    """What looks wrong but can still run, as texts."""
+    warnings = []
+    for variation in definition["variations"]:
+        path = variation["path"]
+        name, values = known[path]["label"], [s[path] for s in samples]
+        if len(samples) > 1 and min(values) == max(values):
+            zero = variation.get("relative") and known[path]["value"] == 0
+            warnings.append(f"{name} is 0, so a spread in percent does nothing" if zero else f"{name} is the same in every sample")
+        bad = [reason for v in values if (reason := out_of_limits(path, v))]
+        if bad:
+            warnings.append(f"{name} is {bad[0]} in {len(bad)} of {len(samples)} samples")
+    rockets = config["rocket"].get("rockets") or []
+    step = max(definition.get("export_interval", 1.0), config["sim"].get("time_step") or 0.01)
+    size = definition["max_time"] / step * ROW_BYTES * len(rockets) * len(samples)
+    if size > LARGE_BATCH:
+        warnings.append(f"This can write up to {size / 1e9:.0f} GB. A longer export interval makes it smaller")
+    return warnings
+
+
+def plan(setup, definition):
+    """Everything about a batch before it runs. Preview and start both use this, so they agree."""
+    if not isinstance(definition, dict):
+        raise ApiError("the definition has to be an object")
+    config = setups.load_config(check_name(setup))
+    known = {p["path"]: p for p in setups.parameters(setup)}
+    known.setdefault(IMU_SEED, {"path": IMU_SEED, "label": "IMU random seed", "unit": "", "value": 94058})
+    problems = check(definition, known)
+    samples, warnings, columns = [], [], []
+    if not problems:
+        nominals = {v["path"]: known[v["path"]]["value"] for v in definition["variations"]}
+        samples = GENERATORS[definition["kind"]](definition, definition["variations"], nominals)
+        warnings = find_warnings(definition, samples, config, known)
+        columns = [{"path": p, "label": known[p]["label"], "unit": known[p].get("unit") or ""} for p in samples[0]]
+    return {"config": config, "columns": columns, "samples": samples, "problems": problems, "warnings": warnings}
+
+
+# ---------------------------------------------------------------------------
+# running
+# ---------------------------------------------------------------------------
+def fixed_values(definition, config):
+    """What every sample has in common, on top of the setup."""
+    values = {"sim.step_delay": 0, "sim.max_time": definition["max_time"]}
+    for i in range(len(config["rocket"].get("rockets") or [])):
+        values[f"rocket.rockets.{i}.track_data"] = True
+        values[f"rocket.rockets.{i}.export_interval"] = definition.get("export_interval", 1.0)
+    return values
+
+
+def start(setup, definition, label=""):
+    """Starts a batch in the background and returns its record."""
+    planned = plan(setup, definition)
+    if planned["problems"]:
+        raise ApiError(". ".join(planned["problems"]))
+    fixed = fixed_values(definition, planned["config"])
+    run, config = runs.create("batch", setup, "headless", fixed, label or definition.get("name") or "")
+    run.update(request={"setup": setup, "definition": definition})
+    samples = [{"id": f"{n:04}", "values": values, "state": "queued", "exit_code": None, "message": ""}
+               for n, values in enumerate(planned["samples"], 1)]
+    run.update(progress={"done": 0, "total": len(samples)})
+    batch = Batch(run, definition, samples, config)
+    batch.save()
+    runs.in_background(run, batch.work)
+    return dict(run.record)
+
+
+class Batch:
+    """A batch that is running."""
+
+    def __init__(self, run, definition, samples, config):
+        self.run, self.definition, self.samples, self.config = run, definition, samples, config
+        self.done = 0
+        self.changed = False  # batch.json is behind
+
+    def save(self):
+        self.changed = False
+        write_text(self.run.folder / "batch.json", json.dumps({"definition": self.definition, "samples": self.samples}, ensure_ascii=False))
+
+    def count(self, *states):
+        return sum(s["state"] in states for s in self.samples)
+
+    def copy_programs(self):
+        """Gives the batch its own program and controllers, so a build in the meantime can't change them halfway."""
+        program = self.run.folder / runs.PROGRAMS["headless"]
+        shutil.copy2(layout.ROOT / program.name, program)
+        libraries = self.run.folder / "build"
+        libraries.unlink()  # the link to the repo's build/
+        for setup in setups.controllers_needed(self.config, self.run.record["setup"]):
+            target = libraries / "controllers" / setup
+            target.mkdir(parents=True)
+            for library in (layout.BUILD / "controllers" / setup).glob("*.so"):
+                shutil.copy2(library, target)
+        libraries.mkdir(exist_ok=True)
+        return program
+
+    def fly_sample(self, program, sample):
+        """Runs one sample from start to end."""
+        run = self.run
+        if run.stopping.is_set():
+            return
+        folder = run.folder / sample["id"]
+        folder.mkdir()
+        # from the batch's own copy, so later edits of the setup don't reach it
+        setup = run.record["setup"]
+        setups.snapshot(setup, folder / "config" / setup, sample["values"], source_dir=run.folder / "config" / setup)
+        runs.link_repo(folder, run.folder / "build")
+        record = {**run.record, "id": f"{run.id}/{sample['id']}", "kind": "sample", "label": "", "state": "queued", "started": time.time()}
+        record.pop("progress")
+        flight = runs.Run(folder, record, SAMPLE_LOG_LINES)
+        if run.stopping.is_set():
+            flight.stopping.set()  # stopped between the first check and now
+        sample["state"] = "running"
+        self.changed = True
+        runs.fly(flight, program, folder)
+        if flight.record["state"] == "done":
+            self.pack(folder / "data")
+        sample.update({key: flight.record[key] for key in ("state", "exit_code", "message")})
+
+    def pack(self, folder):
+        """The .npy files hold the same numbers as the CSVs in a third of the space."""
+        for file in folder.glob("*.csv"):
+            try:
+                csvdata.pack(file)
+            except OSError as e:
+                self.run.log.add("launcher", f"kept {file.relative_to(self.run.folder)}: {e.strerror}")
+
+    def try_sample(self, program, sample):
+        try:
+            self.fly_sample(program, sample)
+        except Exception as e:
+            sample.update(state="failed", message=f"{type(e).__name__}: {e}")
+        if sample["state"] == "failed":
+            self.run.log.add("launcher", f"sample {sample['id']} failed: {sample['message']}")
+        if sample["state"] in ("done", "failed"):
+            with self.run.lock:
+                self.done += 1
+                self.run.update(save=False, progress={"done": self.done, "total": len(self.samples)})
+        self.changed = True
+
+    def watch(self, flights, started):
+        """Saves the progress once a second until every sample is over."""
+        next_line = started + LOG_EVERY
+        while wait(flights, timeout=1.0).not_done:
+            if self.changed:
+                self.save()
+                self.run.update()
+            if time.monotonic() > next_line and not self.run.stopping.is_set():
+                rate = self.done / (time.monotonic() - started)
+                left = f", about {(len(self.samples) - self.done) / rate:.0f} s left" if rate else ""
+                self.run.log.add("launcher", f"{self.done} of {len(self.samples)} done, {self.count('failed')} failed{left}")
+                next_line = time.monotonic() + LOG_EVERY
+
+    def fly_all(self):
+        """Builds once, then flies the samples `workers` at a time. Returns the batch's (state, message)."""
+        run, total, workers = self.run, len(self.samples), self.definition.get("workers", 1)
+        if failure := runs.prepare(run, "headless", self.config):
+            return failure
+        program = self.copy_programs()
+        run.update(state="running")
+        run.log.add("launcher", f"flying {total} samples, {workers} at a time")
+        started = time.monotonic()
+        with ThreadPoolExecutor(workers) as pool:
+            self.watch([pool.submit(self.try_sample, program, sample) for sample in self.samples], started)
+        failed = self.count("failed")
+        message = f"{failed} of {total} samples failed" if failed else ""
+        if run.stopping.is_set():
+            run.log.add("launcher", f"stopped after {self.done} of {total} samples")
+            return "stopped", message
+        run.log.add("launcher", f"finished {total} samples in {time.monotonic() - started:.1f} s, {failed} failed")
+        return "failed" if failed == total else "done", message
+
+    def work(self, run):
+        state, message = "failed", ""
+        try:
+            state, message = self.fly_all()
+        except Exception as e:
+            message = f"{type(e).__name__}: {e}"
+            run.log.add("launcher", f"failed: {message}")
+        for sample in self.samples:
+            if sample["state"] in runs.ACTIVE_STATES:
+                sample["state"] = "stopped"
+        self.save()
+        run.finish(state, message)
+
+
+# ---------------------------------------------------------------------------
+# requests
+# ---------------------------------------------------------------------------
+def definitions_file(setup):
+    folder = layout.CONFIG / check_name(setup)
+    if not (folder / "rocket.yaml").exists():
+        raise ApiError(f"no setup {setup}", 404)
+    return folder / "batches.json"
+
+
+def get_definitions(request):
+    return read_json(definitions_file(request.params["name"]), [])
+
+
+def post_definitions(request):
+    setup, definitions = request.params["name"], request.body.get("definitions")
+    path = definitions_file(setup)
+    if setup in layout.READONLY_SETUPS:
+        raise ApiError(f"{setup} is read only, make a copy to save batches", 403)
+    if not isinstance(definitions, list) or not all(isinstance(d, dict) for d in definitions):
+        raise ApiError("definitions has to be a list")
+    write_json(path, definitions)
+    return definitions
+
+
+def post_preview(request):
+    planned = plan(request.body.get("setup"), request.body.get("definition"))
+    return {"count": len(planned["samples"]), "samples": planned["samples"][:PREVIEW_ROWS],
+            **{key: planned[key] for key in ("columns", "problems", "warnings")}}
+
+
+def post_batch(request):
+    body = request.body
+    return start(body.get("setup"), body.get("definition"), body.get("label") or "")
+
+
+def get_samples(request):
+    batch = read_json(run_dir(request.params["id"]) / "batch.json")
+    if batch is None:
+        raise ApiError(f"{request.params['id']} is not a batch", 404)
+    return batch["samples"]
+
+
+ROUTES = [
+    ("GET", "/api/setups/{name}/batches", get_definitions),
+    ("POST", "/api/setups/{name}/batches", post_definitions),
+    ("POST", "/api/batches/preview", post_preview),
+    ("POST", "/api/batches", post_batch),
+    ("GET", "/api/batches/{id}/samples", get_samples),
+]

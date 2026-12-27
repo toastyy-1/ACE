@@ -1,0 +1,53 @@
+/* the Simulation section */
+#sim { padding: 12px; }
+#sim a:not(.button, .subtabs *, .bad, .warn) { color: var(--accent); }
+#sim a:is(.bad, .warn) { text-decoration: none; }
+#sim a:is(.bad, .warn):hover { text-decoration: underline; }
+#sim h2 { font-size: 15px; margin: 0; }
+.simhead { justify-content: space-between; margin-bottom: 10px; }
+#sim ul.plain { list-style: none; margin: 8px 0; padding: 0; }
+#sim ul.plain li { margin: 4px 0; }
+
+.single { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 12px; align-items: start; }
+.runbox { position: sticky; top: 12px; }
+.runbox > * { margin: 8px 0; }
+.runbox > label { display: block; }
+.runbox label.line { display: grid; grid-template-columns: 90px 1fr auto; gap: 8px; align-items: center; }
+.runbox label.line > :nth-child(2) { width: 100%; min-width: 0; }
+
+.runview { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 12px; align-items: start; }
+.logpanel input[type=search] { width: 130px; }
+.logpanel { position: sticky; top: 12px; }
+.log { height: calc(100vh - 200px); min-height: 240px; margin-top: 8px; overflow: auto; font: 12px/1.45 ui-monospace, Menlo, Consolas, monospace; border: 1px solid var(--line); padding: 6px; }
+.log div { white-space: pre-wrap; overflow-wrap: anywhere; }
+.log .build { color: var(--text-2); }
+.log .launcher { color: var(--accent); }
+.log .event { color: var(--good); }
+.log .warn { color: var(--warn); }
+.log .error { color: var(--bad); }
+
+.values th.num, .values td.num { min-width: 84px; }
+.checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px; max-height: 260px; overflow: auto; margin-top: 6px; }
+.checks fieldset { border: 1px solid var(--line); margin: 0; }
+.checks label { display: inline-block; margin-right: 10px; }
+#sim textarea { width: 100%; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; }
+.plots { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 14px; margin-top: 10px; }
+#sim .card { min-width: 0; }
+#sim .legend { display: flex; flex-wrap: wrap; gap: 2px 14px; min-height: 18px; }
+#sim .legend i { display: inline-block; width: 16px; margin-right: 5px; vertical-align: middle; }
+
+.kinds { gap: 20px; margin-bottom: 12px; }
+.samples { max-height: 60vh; }
+.samples thead th { position: sticky; top: 0; background: var(--surface); }
+.picker { margin: 8px 0 6px; }
+.picker input { width: 260px; }
+.picker + select { width: 100%; margin-bottom: 10px; }
+#sim input.short { width: 90px; }
+#sim progress { width: 260px; accent-color: var(--accent); }
+
+@media (max-width: 1000px) {
+  .single, .runview { grid-template-columns: minmax(0, 1fr); }
+  .runbox, .logpanel input[type=search] { width: 130px; }
+.logpanel { position: static; }
+  .log { height: 320px; }
+}

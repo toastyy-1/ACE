@@ -1,0 +1,72 @@
+/* the Rockets section: three columns that scroll on their own */
+.rockets { height: 100%; display: grid; grid-template-columns: 190px minmax(0, 1fr) 330px; }
+.rockets > * { overflow: auto; padding: 12px; min-width: 0; }
+.rockets .list { border-right: 1px solid var(--line); }
+.rockets .look { border-left: 1px solid var(--line); background: var(--surface); }
+
+.rocketlist { list-style: none; margin: 8px 0 0; padding: 0; }
+.rocketlist a { display: block; padding: 5px 8px; border-left: 3px solid transparent; color: inherit; text-decoration: none; }
+.rocketlist a[aria-current] { border-color: var(--accent); background: var(--surface); }
+.rocketlist a > * { display: block; overflow-wrap: anywhere; }
+.rocketlist a > :last-child > span { display: inline; }
+.listhead { justify-content: space-between; }
+.listhead h2, .rockets .stagehead h2 { margin: 0; }
+
+.rockets .form { grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); }
+.rockets .key { grid-template-columns: 110px minmax(0, 1fr) 44px; }
+.rockets .key.wide { grid-column: 1 / -1; max-width: 640px; }
+.rockets .key[data-level=error] > label { color: var(--bad); }
+.rockets .key[data-level=warn] > label { color: var(--warn); }
+.rockets :is(input, select):disabled { color: var(--text-2); background: var(--page); }
+.rockets .group { margin-bottom: 14px; }
+.rockets .stagehead { margin-bottom: 8px; }
+.rockets .stagehead { justify-content: space-between; }
+.rockets .stagehead .actions { display: flex; gap: 4px; }
+.rockets .stage { position: relative; padding: 8px 12px; }
+.rockets .stage > details > summary { padding-right: 230px; }
+.rockets .stage > details[open] > summary { margin-bottom: 8px; }
+.stagebuttons { position: absolute; top: 8px; right: 12px; display: flex; gap: 4px; }
+
+.curveplot .plot { height: 170px !important; } /* chart.js sets its own height */
+.curveplot p { margin: 0 0 6px; min-height: 1.4em; }
+.curvepanel { max-width: 640px; }
+.curvedialog { width: 760px; }
+.curveedit { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 12px; margin-bottom: 8px; }
+
+.vehicle { display: block; width: 100%; max-height: 52vh; font-size: 11px; }
+.vehicle text { fill: var(--text-2); }
+.vehicle .stage { cursor: pointer; outline: none; }
+.vehicle .stage.chosen text { fill: var(--accent); font-weight: 600; }
+.vehicle polygon { stroke: var(--text-2); stroke-width: 1; stroke-linejoin: round; fill: var(--grid); }
+.vehicle .odd polygon { fill: var(--line); }
+.vehicle polygon.nose { fill: var(--surface); }
+.vehicle .stage polygon.fuel { fill: var(--s4); fill-opacity: 0.45; stroke: none; }
+.vehicle .stage polygon.engine { fill: var(--text-2); }
+.vehicle .stage:is(.chosen, :hover, :focus-visible) polygon:not(.fuel) { stroke: var(--accent); stroke-width: 2; }
+.vehicle .tag { visibility: hidden; }
+.vehicle .tag.on { visibility: visible; }
+.vehicle .tag rect { fill: var(--accent); }
+.vehicle .tag text { fill: var(--surface); font-weight: 600; }
+.vehicle :is(.mark, .leader, .tag) { pointer-events: none; }
+.vehicle .mark { stroke: var(--text); stroke-width: 1.3; fill: var(--surface); }
+.vehicle .cm { fill: var(--accent); }
+.vehicle .gimbal { fill: var(--s2); }
+.vehicle .leader, .vehicle .scale { stroke: var(--text-2); stroke-width: 0.8; fill: none; }
+
+.look .problems ul { list-style: none; margin: 0 0 8px; padding: 0; }
+.look .problems li { margin-bottom: 6px; justify-content: space-between; flex-wrap: nowrap; }
+.look .problems li > button:not(.link) { color: var(--text); padding: 1px 7px; font-size: 12px; }
+.look .problems .link { display: block; text-align: left; white-space: normal; color: inherit; text-decoration: none; }
+.look .problems .link:hover { text-decoration: underline; }
+.look .stats table { width: 100%; margin-bottom: 12px; font-size: 12px; }
+.look .stats td, .look .stats th { padding-right: 0; padding-left: 6px; }
+.look .stats td:first-child { padding-left: 0; white-space: normal; }
+.look h3 { margin-top: 10px; }
+
+@media (max-width: 1250px) {
+  .rockets { grid-template-columns: 170px minmax(0, 1fr) 290px; }
+}
+@media (max-width: 860px) {
+  .rockets { display: block; overflow: auto; }
+  .rockets > * { overflow: visible; }
+}

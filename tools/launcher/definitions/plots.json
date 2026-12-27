@@ -70,6 +70,12 @@
       "Specific force error: imu_ax - a_spec_x as x, imu_ay - a_spec_y as y, imu_az - a_spec_z as z",
       "IMU body rates: imu_wx, imu_wy, imu_wz",
       "Body rate error: imu_wx - wx as x, imu_wy - wy as y, imu_wz - wz as z"
+    ],
+    "Live": [
+      "Altitude: altitude",
+      "Speed: airspeed, climb_rate",
+      "Attitude: pitch, flight_path_angle, aoa as angle of attack",
+      "Loads: dyn_pressure, g_load"
     ]
   },
   "channels": {
@@ -85,7 +91,103 @@
     "thrust_to_weight": "thrust/(m*gravity)",
     "static_margin": "z_cm - z_cp",
     "gimbal_angle": "2*asin(norm(gimbal_x, gimbal_y, gimbal_z)) [rad]",
-    "gimbal_cmd_angle": "2*asin(norm(gimbal_cmd_x, gimbal_cmd_y, gimbal_cmd_z)) [rad]"
+    "gimbal_cmd_angle": "2*asin(norm(gimbal_cmd_x, gimbal_cmd_y, gimbal_cmd_z)) [rad]",
+    "flight_time": "integral((on_ground == 0)*(exploded == 0)) [s]",
+    "impact_time": "at(t, (flight_time > 1)*(on_ground + exploded > 0)) [s]",
+    "miss": "2*6378137*asin(sqrt(sin(rad(lat_deg - target_lat)/2)^2 + cos(rad(lat_deg))*cos(rad(target_lat))*sin(rad(lon_deg - target_lon)/2)^2)) [m]",
+    "burnout_time": "peak(t*(thrust > 0)) [s]"
+  },
+  "metrics": {
+    "Max altitude": {
+      "expr": "peak(altitude)",
+      "help": "Highest point above the ground"
+    },
+    "Max speed": {
+      "expr": "peak(airspeed)",
+      "help": "Highest speed relative to the air"
+    },
+    "Max Mach": {
+      "expr": "peak(mach)",
+      "help": "Highest Mach number"
+    },
+    "Max dynamic pressure": {
+      "expr": "peak(dyn_pressure)",
+      "help": "Over the whole flight, reentry included"
+    },
+    "Max q in ascent": {
+      "expr": "peak(dyn_pressure*(t <= burnout_time)) [Pa]",
+      "help": "Highest dynamic pressure until the last burnout"
+    },
+    "Max load factor": {
+      "expr": "peak(g_load)",
+      "help": "Highest specific force, in g"
+    },
+    "Max angle of attack": {
+      "expr": "peak(aoa*(dyn_pressure > 1000)*(t <= burnout_time)) [rad]",
+      "help": "Until the last burnout, where the dynamic pressure is above 1 kPa. In thin air the angle doesn't matter"
+    },
+    "Max q alpha": {
+      "expr": "peak(dyn_pressure*deg(aoa)*(t <= burnout_time)) [Pa deg]",
+      "help": "Highest dynamic pressure times angle of attack until the last burnout, a measure of the bending load"
+    },
+    "Max body rate": {
+      "expr": "peak(norm(wx, wy, wz))",
+      "help": "Highest angular rate about any axis"
+    },
+    "Burnout time": {
+      "expr": "last(burnout_time)",
+      "help": "When the last engine stops"
+    },
+    "Burnout speed": {
+      "expr": "at(airspeed, (thrust > 0)*(t == burnout_time))",
+      "help": "Speed relative to the air when the last engine stops"
+    },
+    "Burnout altitude": {
+      "expr": "at(altitude, (thrust > 0)*(t == burnout_time))",
+      "help": "Altitude when the last engine stops"
+    },
+    "Delta v": {
+      "expr": "last(integral(thrust_accel)) [m/s]",
+      "help": "Speed the engines added, before gravity and drag losses"
+    },
+    "Flight time": {
+      "expr": "last(flight_time)",
+      "help": "Time in the air, until the first crash"
+    },
+    "Impact speed": {
+      "expr": "at(airspeed, t == peak(t*(t < impact_time)))",
+      "help": "Speed in the last row before it hits the ground or another rocket. Empty if it never does"
+    },
+    "Final altitude": {
+      "expr": "last(altitude)",
+      "help": "Altitude in the last row. High up means the run stopped before the landing"
+    },
+    "Range": {
+      "expr": "last(downrange)",
+      "help": "Along the ground from the launch site to the last position"
+    },
+    "Miss distance": {
+      "expr": "last(miss)",
+      "help": "Along the ground from the target to the last position. Empty without a target"
+    },
+    "Final fuel": {
+      "expr": "last(m_fuel)",
+      "help": "Fuel left in the stages that are still attached"
+    },
+    "Closest approach": {
+      "expr": "lowest(sep/(on_ground == 0)) [m]",
+      "help": "Smallest distance to another rocket while flying. Empty with one rocket"
+    },
+    "Impact": {
+      "expr": "impact",
+      "share": true,
+      "help": "Hit another rocket"
+    },
+    "Exploded": {
+      "expr": "exploded",
+      "share": true,
+      "help": "Hit the ground too fast, or another rocket"
+    }
   },
   "events": {
     "ignition": "thrust > 0",
@@ -127,7 +229,8 @@
     "Separation": {
       "sep": "distance between the centers of mass of two rockets [m]",
       "sep_rate": "how fast that distance changes, negative while closing [m/s]",
-      "v_rel": "relative speed [m/s]"
+      "v_rel": "relative speed [m/s]",
+      "impact": "1 once they hit each other"
     },
     "Mass": {
       "m": "total mass [kg]",

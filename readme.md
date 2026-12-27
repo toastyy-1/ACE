@@ -57,6 +57,15 @@ OR
 make run-headless
 ```
 
+**launcher:**
+
+One window to configure rockets, run the sim (also Monte Carlo and other batches) and plot the results. See
+[`tools/launcher/readme.md`](tools/launcher/readme.md).
+
+```sh
+python3 tools/launcher/launcher.py
+```
+
 Camera: `WASD` + `QE` to move, mouse to look, `shift` to boost, `F` to recenter on the vehicle,
 `TAB` to cycle tracked rocket, `V` to switch view (orbit, chase, launch pad).
 
