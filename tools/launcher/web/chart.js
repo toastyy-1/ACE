@@ -83,6 +83,8 @@ export class Chart {
     this.panels = [];
     this.observer = new ResizeObserver(() => this.draw());
     this.observer.observe(box);
+    this.onTheme = () => this.draw(); // the colours are painted, so css can't change them
+    addEventListener("themechange", this.onTheme);
     box.addEventListener("pointermove", e => this.move(e));
     box.addEventListener("pointerdown", e => this.down(e));
     box.addEventListener("pointerup", e => this.up(e));
@@ -91,7 +93,7 @@ export class Chart {
     box.addEventListener("dblclick", () => this.resetZoom());
   }
 
-  destroy() { this.observer.disconnect(); }
+  destroy() { this.observer.disconnect(); removeEventListener("themechange", this.onTheme); }
 
   /**
    * data: {

@@ -571,7 +571,6 @@ export function flightView(shared) {
       renderEmpty();
       if (live) { state.cards.forEach(loadCard); loadApproaches(); }
     },
-    redraw: () => state.cards.forEach(c => c.chart.draw()),
   };
 
   function renderFlightsIfNew() {

@@ -60,7 +60,6 @@ export function init(root) {
     return [tab, a];
   }));
   root.append(h("nav", { className: "row subtabs", ariaLabel: "Analysis" }, Object.values(links)), ...Object.values(views).map(v => v.el));
-  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => Object.values(views).forEach(v => v.redraw()));
 }
 
 export async function show(args) {

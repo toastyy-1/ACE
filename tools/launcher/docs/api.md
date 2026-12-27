@@ -23,6 +23,7 @@ reads what they write.
 | `backend/dataset.py` | one flight or a pair of rockets, with derived channels and units |
 | `backend/analysis.py` | plots, metrics and statistics |
 | `web/app.js` | tabs and setup bar |
+| `web/theme.js` | light and dark, the colours are at the top of `web/style.css` |
 | `web/store.js` | the open setup and its unsaved edits |
 | `web/ui.js`, `web/forms.js`, `web/chart.js` | helpers, inputs from `config_keys.json`, canvas plots |
 | `web/vehicle_view.js`, `web/curve_editor.js` | picture of a rocket, thrust curve plot and editor |

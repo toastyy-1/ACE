@@ -345,7 +345,7 @@ export function batchView(shared) {
   } });
 
   const PANELS = [summary, histogram, overTime, sweep, scatter, landing, sensitivity, samples];
-  const plots = [histPlot, timePlot, scatterPlot, landingPlot, sweepPlot], redraw = () => plots.forEach(p => p.chart.draw());
+  const plots = [histPlot, timePlot, scatterPlot, landingPlot, sweepPlot];
   const BY_METRIC = [summary, histogram, sweep, scatter, sensitivity]; // what the chosen result changes
 
   // ---- top row ----
@@ -474,7 +474,6 @@ export function batchView(shared) {
       if (changed) renderTop();
       if (live || changed) return load();
     },
-    redraw,
   };
 }
 
