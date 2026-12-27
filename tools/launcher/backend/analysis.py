@@ -130,7 +130,7 @@ def post_plots(request):
 
 # ---- sources ----
 
-_configs, _datasets, _pairs, _batches = Recent(50), Recent(12), Recent(24), Recent(20)
+_configs, _datasets, _pairs, _batches, _hits = Recent(50), Recent(12), Recent(24), Recent(20), Recent(50)
 
 
 def rocket_constants(run_folder, setup, rocket):
@@ -199,6 +199,33 @@ def open_sources(sources, problems):
     return found
 
 
+HIT = re.compile(r"COLLISION at t = ([\d.]+) s: (.+) at [\d.]+ m/s")
+
+
+def find_hit(folder, setup, a, b):
+    """The first collision of rocket a or b in a run's log, as Pair wants it. None without one."""
+    log = folder / "log.txt"
+
+    def load():
+        try:
+            text = log.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return []
+        if "COLLISION" not in text:
+            return []
+        try:
+            step = re.search(r"^time_step:\s*([\d.eE+-]+)", (folder / "config" / setup / "sim.yaml").read_text(encoding="utf-8"), re.M)
+            step = float(step[1]) if step else 0.01
+        except (OSError, ValueError):
+            step = 0.01
+        return [(float(t), step, who) for t, who in HIT.findall(text)]
+    for t, step, who in _hits.get(log, modified(log), load):
+        rockets = who.split(" hit ")
+        if a in rockets or b in rockets:
+            return {"t": t, "step": step, "pair": a in rockets and b in rockets}
+    return None
+
+
 def open_pairs(flights, problems):
     """Returns {"<source a> – <source b>": Pair} of every two rockets of the same run."""
     pairs, by_run = {}, {}
@@ -206,12 +233,13 @@ def open_pairs(flights, problems):
         by_run.setdefault(source.split(":", 1)[0], []).append((source, d))
     if all(len(group) < 2 for group in by_run.values()):
         problems.append("Needs two or more rockets of the same run.")
-    for group in by_run.values():
+    for run, group in by_run.items():
         for i, (source_a, a) in enumerate(group):
             for source_b, b in group[i + 1:]:
                 key = f"{source_a} – {source_b}"
                 try:
-                    pairs[key] = _pairs.get(key, (a, b), lambda: Pair(a, b))
+                    hit = None if run == "files" else find_hit(run_dir(run), runs.get_record(run)["setup"], a.name, b.name)
+                    pairs[key] = _pairs.get(key, (a, b, hit), lambda: Pair(a, b, hit))
                 except ExprError as e:
                     problems.append(str(e))
     return pairs
@@ -416,8 +444,9 @@ def find_events(plot, flights):
     events = [{"t": t, "label": label, "source": source} for t, label in d.a.event_list]
     for key, pair in list(flights.items())[:None if plot.is_time else 1]:
         if pair.approaches:
-            label = f"closest {pair.name}" if len(flights) > 1 else "closest"
-            events.append({"t": pair.approaches[0]["t"], "label": label, "source": key})
+            nearest = pair.approaches[0]
+            label = "impact" if nearest["impact"] else "closest"
+            events.append({"t": nearest["t"], "label": f"{label} {pair.name}" if len(flights) > 1 else label, "source": key})
     return sorted(events, key=lambda e: e["t"])
 
 
@@ -472,7 +501,7 @@ def post_separation(request):
     for key, pair in pairs.items():
         name = f"{key.split(':', 1)[0]} {pair.name}" if several else pair.name
         found += [(pair, {**a, "pair": name}) for a in pair.approaches]
-    found.sort(key=lambda f: f[1]["sep"])
+    found.sort(key=lambda f: (not f[1]["impact"], f[1]["sep"]))
     # the nearest of every pair always stays, so one close formation can't hide the others
     nearest = {id(pair): i for i, (pair, _) in reversed(list(enumerate(found)))}
     found = [f for i, f in enumerate(found) if i < MAX_APPROACHES or nearest[id(f[0])] == i]
@@ -491,6 +520,7 @@ class Batch:
     def __init__(self, batch_id, record, data):
         self.id, self.setup, self.folder = batch_id, record["setup"], run_dir(batch_id)
         self.definition = data.get("definition") or {}
+        self.alone = len(record.get("rockets") or []) == 1
         self.over = [s for s in data.get("samples") or [] if s.get("state") not in runs.ACTIVE_STATES]
         self.done = [s for s in self.over if s["state"] == "done"]
         varied = [v["path"] for v in self.definition.get("variations") or []]
@@ -517,7 +547,7 @@ class Batch:
         if not paired:
             return d
         others = [name for name in csvdata.list_rockets(self.file(sample, rocket).parent) if name != rocket]
-        pairs = [Pair(d, self.open(sample, other, defs)) for other in others]
+        pairs = [Pair(d, self.open(sample, other, defs), find_hit(self.folder / sample["id"], self.setup, rocket, other)) for other in others]
         if not pairs:
             raise ExprError("Needs a setup with two or more rockets.")
         return min(pairs, key=lambda p: p.own["sep"].min())
@@ -607,11 +637,11 @@ def batch_columns(batch, rocket, names=None):
     defs = definitions()
     columns = [{**p, "kind": "parameter", "help": "", "data": np.array([number_or_nan(s["values"].get(p["name"])) for s in batch.done])}
                for p in batch.parameters if names is None or p["name"] in names]
-    metrics = {name: m for name, m in defs.metrics.items() if names is None or name in names}
+    metrics = {name: m for name, m in defs.metrics.items() if (names is None or name in names) and not (batch.alone and defs.uses_pairs(m["expr"]))}
     values, units = sample_values(batch, rocket, [m["expr"] for m in metrics.values()])
     for i, (name, m) in enumerate(metrics.items()):
         plain = {"plain": True} if defs.uses_pairs(m["expr"]) else {}
-        columns.append({"name": name, "label": name, "unit": units[i], "kind": "metric", "help": m.get("help", ""), **plain, "data": values[:, i]})
+        columns.append({"name": name, "label": name, "unit": units[i], "kind": "metric", "help": m.get("help", ""), "share": bool(m.get("share")), **plain, "data": values[:, i]})
     return columns
 
 
@@ -632,7 +662,19 @@ def make_table(batch, rocket):
         values = [c["data"][row] if row is not None else sample["values"].get(c["name"]) if c["kind"] == "parameter" else None for c in columns]
         rows.append({"sample": sample["id"], "id": f"{batch.id}/{sample['id']}", "state": sample["state"], "values": values})
     return {"columns": [{k: v for k, v in c.items() if k != "data"} for c in columns], "rows": rows,
-            "stats": {c["name"]: statistics(c["data"]) for c in columns}}
+            "stats": {c["name"]: {**statistics(c["data"]), **(share_of(c["data"]) if c.get("share") else {})} for c in columns}}
+
+
+def share_of(v):
+    """How many of the values are above 0, and the 95 % confidence range of that share (Wilson), in percent."""
+    v = v[np.isfinite(v)]
+    n, hits, z = len(v), int((v > 0).sum()), 1.96
+    if not n:
+        return {}
+    share = hits / n
+    middle, reach = share + z * z / (2 * n), z * np.sqrt(share * (1 - share) / n + z * z / (4 * n * n))
+    low, high = ((middle + side * reach) / (1 + z * z / n) for side in (-1, 1))
+    return {"hits": hits, "share": 100 * share, "share_low": 100 * max(low, 0) if hits else 0.0, "share_high": 100 * min(high, 1) if hits < n else 100.0}
 
 
 def post_table(request):

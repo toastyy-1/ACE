@@ -32,7 +32,10 @@ import re, sys
 text = open(f"config/{sys.argv[1]}/rocket.yaml").read()
 mass = float(re.search(r"dry_mass: ([\d.]+)", text)[1])
 print("ENGINE_CUTOFF", flush=True)
-for name, tracked in zip(re.findall(r"- name: (\S+)", text), re.findall(r"track_data: (\w+)", text)):
+names = re.findall(r"- name: (\S+)", text)
+if len(names) > 1:
+    print(f"COLLISION at t = 50.00 s: {names[0]} hit {names[1]} at 5.0 m/s", flush=True)
+for name, tracked in zip(names, re.findall(r"track_data: (\w+)", text)):
     if tracked == "true":
         with open(f"data/{name}.csv", "w") as f:
             f.write("t,altitude,airspeed,mach,dyn_pressure,rx,ry,rz,vx,vy,vz,lat_deg,lon_deg,on_ground,stage,exploded\n")
@@ -215,6 +218,17 @@ class Pages(unittest.TestCase):
         box.send_keys("half = altitude/2 [m]", Keys.ESCAPE, Keys.ENTER)
         own = self.root / "tools/launcher/definitions/plots.local.json"
         self.wait(lambda: own.exists() and "half" in own.read_text())
+
+    def test_impact(self):
+        self.duplicate_example("crash")
+        self.click("Duplicate", ".stagehead")
+        self.wait(lambda: self.visible(".rocketlist li") == 2)
+        self.click("Save", "#setupbar")
+        self.wait(lambda: "rocket_2" in self.yaml("crash"))
+        run = self.run_headless()
+        self.open(f"analysis/flight/{run['id']}")
+        Select(self.find("#analysis .toolbar select")).select_by_visible_text("Separation")
+        self.wait(lambda: "rocket_1 – rocket_2: impact at t 50.00 s" in self.find("#analysis .flight").text)
 
     def test_monte_carlo(self):
         self.duplicate_example("varied")

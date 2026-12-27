@@ -178,9 +178,15 @@
       "expr": "lowest(sep/(on_ground == 0)) [m]",
       "help": "Smallest distance to another rocket while flying. Empty with one rocket"
     },
+    "Impact": {
+      "expr": "impact",
+      "share": true,
+      "help": "Hit another rocket"
+    },
     "Exploded": {
-      "expr": "last(exploded)",
-      "help": "1 if it crashed. The mean is the share of samples that did"
+      "expr": "exploded",
+      "share": true,
+      "help": "Hit the ground too fast, or another rocket"
     }
   },
   "events": {
@@ -223,7 +229,8 @@
     "Separation": {
       "sep": "distance between the centers of mass of two rockets [m]",
       "sep_rate": "how fast that distance changes, negative while closing [m/s]",
-      "v_rel": "relative speed [m/s]"
+      "v_rel": "relative speed [m/s]",
+      "impact": "1 once they hit each other"
     },
     "Mass": {
       "m": "total mass [kg]",

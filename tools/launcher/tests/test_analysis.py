@@ -204,9 +204,9 @@ class Separation(WithData):
         self.assertAlmostEqual(found[0]["sep"], 30)
         self.assertAlmostEqual(found[0]["inside"], 40 / 3)  # 3-4-5 triangle: 40 m along x
 
-    def pair(self, a, b, **columns):
+    def pair(self, a, b, hit=None, **columns):
         defs = Definitions(PLOTS)
-        return Pair(*(Dataset(n, Table(list(c), np.array(list(c.values())), i), defs) for i, (n, c) in enumerate((("a", {**a, **columns}), ("b", b)))))
+        return Pair(*(Dataset(n, Table(list(c), np.array(list(c.values())), i), defs) for i, (n, c) in enumerate((("a", {**a, **columns}), ("b", b)))), hit)
 
     def test_between_rows(self):
         b = satellite(30, -3)
@@ -215,10 +215,66 @@ class Separation(WithData):
         self.assertEqual(len(p.approaches), 1)
         self.assertAlmostEqual(p.approaches[0]["t"], 100 / 3, 6)
         self.assertAlmostEqual(p.approaches[0]["sep"], 30, 6)
-        self.assertEqual((p.rows, len(p.eval("altitude")[0]), p.approaches[0]["note"]), (16, 16, ""))
+        self.assertEqual((len(p.eval("altitude")[0]), p.approaches[0]["note"]), (p.rows, ""))
         self.assertAlmostEqual(p.time_inside(p.approaches, 50)[0], 80 / 3, 6)
         self.assertEqual(p.time_inside(p.approaches, 10)[0], 0)
         self.assertEqual(p.event_list[-1][1], "closest")
+
+    def test_smooth_curve(self):
+        # one row every 7 s, but the curve is right in between
+        p = self.pair(satellite(0, 0), self.passing(0.5))
+        t, sep = p.own["t"], p.own["sep"]
+        for side in (-1, 1):
+            near = (side * (t - 50) > 0) & (abs(t - 50) < 7)
+            self.assertGreater(near.sum(), 15)
+        np.testing.assert_allclose(sep, np.hypot(0.5, 3000 * (t - 50)), rtol=1e-6)
+
+    def test_smooth_next_to_a_row(self):
+        # the closest point is where a row is, so the curve has to reach over it
+        b = satellite(0.5, 3000)
+        b["rx"] -= 49 * 3000
+        t = self.pair(satellite(0, 0), b).own["t"]
+        self.assertGreater(((t > 49) & (t < 50)).sum(), 10)
+        self.assertGreater(((t < 49) & (t > 48)).sum(), 10)
+
+    def passing(self, miss, speed=3000):
+        b = satellite(miss, speed)
+        b["rx"] -= 50 * speed
+        return b
+
+    def test_impact(self):
+        # the log says 50.00, the closest point is within the next step
+        p = self.pair(satellite(0, 0), self.passing(0.5), {"t": 49.99, "step": 0.01, "pair": True})
+        nearest = p.approaches[0]
+        self.assertTrue(nearest["impact"])
+        self.assertAlmostEqual(nearest["t"], 50, places=5)
+        self.assertAlmostEqual(nearest["sep"], 0.5, places=4)
+        self.assertEqual((p.rows - 1, p.own["impact"][-1], p.own["impact"][-2]), (nearest["row"], 1, 0))
+        # a slow bump touches long before the centers are closest
+        p = self.pair(satellite(0, 0), self.passing(0, 0.5), {"t": 40.0, "step": 0.01, "pair": True})
+        self.assertEqual([(a["t"], a["sep"], a["impact"]) for a in p.approaches], [(40, 5, True)])
+        # one of them hit something else
+        p = self.pair(satellite(0, 0), self.passing(0.5), {"t": 20.0, "step": 0.01, "pair": False})
+        self.assertEqual((p.t[-1], p.own["impact"].max(), p.approaches[0]["impact"]), (20, 0, False))
+
+    def test_impact_comes_from_the_log(self):
+        log = RUNS / SATS / "log.txt"
+        self.addCleanup(log.write_text, "")
+        log.write_text("1\tsim\tCOLLISION at t = 14.00 s: b hit a at 3.0 m/s\n")
+        sources = [f"{SATS}:a", f"{SATS}:b"]
+        nearest = post(analysis.post_separation, sources=sources, keep_out=50)["approaches"][0]
+        self.assertEqual((nearest["impact"], nearest["t"]), (True, 14))
+        plot = post(analysis.post_plot, sources=sources, spec="sep, impact")
+        self.assertIn("impact", [e["label"] for e in plot["events"]])
+        self.assertEqual(plot["series"][0]["x"][-1], 14)
+
+    def test_share(self):
+        none, some = analysis.share_of(np.zeros(300)), analysis.share_of(np.array([1, 0, 0, 0, np.nan, 1, 0, 0, 0, 0, 0]))
+        self.assertEqual((none["share"], none["share_low"]), (0, 0))
+        self.assertAlmostEqual(none["share_high"], 1.26, places=2)
+        self.assertEqual((some["hits"], some["share"]), (2, 20))
+        self.assertAlmostEqual(some["share_low"], 5.67, places=2)
+        self.assertAlmostEqual(some["share_high"], 50.98, places=2)
 
     def test_on_the_ground(self):
         a, b = satellite(0, 0), satellite(30, 3)

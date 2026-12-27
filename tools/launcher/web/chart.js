@@ -364,7 +364,7 @@ export class Chart {
     g.textBaseline = "alphabetic";
     for (const e of lines) {
       const a = Math.round(this.px(e.x)) + 0.5;
-      if (a < x || a > x + w) continue;
+      if (a < x || a > x + w + 1) continue;
       g.strokeStyle = this.color("text-2");
       g.globalAlpha = 0.6;
       g.setLineDash([3, 3]);

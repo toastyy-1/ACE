@@ -27,8 +27,9 @@ delta v and thrust to weight. `example` is read only, press *Duplicate…* to st
   CSVs* in the batch makes the CSVs again.
 
 **Analysis**
-- *Flight*: one or several flights over each other, saved views, own plots and channels, separation between rockets.
-- *Batch*: statistics, percentile bands, histograms, scatter plots, sensitivity and landing dispersion.
+- *Flight*: one or several flights over each other, saved views, own plots and channels, separation between rockets,
+  with every closest approach and impact.
+- *Batch*: statistics, percentile bands, impact probability, histograms, scatter plots, sensitivity and landing dispersion.
 
 Live data and analysis need *Export flight data* on the rocket, or *Record all rockets* when starting a run.
 

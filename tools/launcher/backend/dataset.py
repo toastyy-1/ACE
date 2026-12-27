@@ -8,7 +8,9 @@ import numpy as np
 
 from .expr import ExprError, compile_expr, names_in, parse_item
 
-SEPARATION = ("sep", "sep_rate", "v_rel")  # channels that need two rockets
+SEPARATION = ("sep", "sep_rate", "v_rel", "impact")  # channels that need two rockets
+CURVE_POINTS = 20       # extra rows on each side of a closest approach
+MAX_CURVES = 500        # only the nearest approaches get them
 FACTORS = {("rad", "deg"): 180 / np.pi, ("deg", "rad"): np.pi / 180,
            ("rad/s", "deg/s"): 180 / np.pi, ("deg/s", "rad/s"): np.pi / 180}
 
@@ -173,10 +175,11 @@ def find_root(fn, lo, hi):
 class Pair(Dataset):
     """Two flights as one: the columns of a, plus its distance and speed relative to b.
 
-    Rows are those of a, with one added at every closest approach.
+    Rows are those of a, with one added at every closest approach and some around it, so the curve is smooth.
+    hit is where the sim saw one of them collide: {"t", "step", "pair"}. pair is True if they hit each other. The data stops there, the sim only flies wreckage after it.
     """
 
-    def __init__(self, a, b):
+    def __init__(self, a, b, hit=None):
         super().__init__(f"{a.name} – {b.name}", a.table, a.defs, lambda: a.constants)
         self.a, self.b = a, b
         for d in (a, b):
@@ -195,24 +198,52 @@ class Pair(Dataset):
             closing = self.relative(t)[2]
             crossed = np.flatnonzero((closing[:-1] < 0) & (closing[1:] >= 0))
             closest = find_root(lambda x: self.relative(x)[2], t[crossed], t[crossed + 1])
-            # no extra row if there already is one at that moment
-            new = t[crossed + 1] - closest > 1e-6
-            place = crossed[new] + 1
-            share = (closest[new] - t[crossed[new]]) / (t[place] - t[crossed[new]])
+            end = np.inf
+            if hit:
+                # the sim looks one step ahead, and its log rounds to 0.01 s
+                here = closest[(closest >= hit["t"] - 0.006) & (closest <= hit["t"] + hit["step"] + 0.006)]
+                end = here[0] if len(here) else min(hit["t"], t[-1])
+            self.impact = end if hit and hit["pair"] else None
 
-            self.row = np.insert(inside, place, inside[crossed[new]])   # row of a, or the one before
-            self.share = np.insert(np.zeros(len(t)), place, share)      # of the way to a's next row
-            self.minima = crossed + 1 + np.cumsum(new) - new
-            times = np.insert(t, place, closest[new])
+            closest = closest[closest <= end]
+            extra = np.concatenate([closest, self.curve(t, closest), [end] if hit else []])
+            # no extra row if there already is one at that moment
+            near = t[np.clip(np.searchsorted(t, extra), 0, len(t) - 1)], t[np.maximum(np.searchsorted(t, extra) - 1, 0)]
+            extra = extra[np.minimum(abs(near[0] - extra), abs(near[1] - extra)) > 1e-6]
+            times = np.union1d(t, extra)
+            times = times[times <= end + 1e-6]
+            before = np.searchsorted(t, times, side="right") - 1
+            after = np.minimum(before + 1, len(t) - 1)
+            self.row = inside[before]                       # row of a, or the one before
+            self.share = np.where(times > t[before], (times - t[before]) / (t[after] - t[before]), 0)  # of the way to a's next row
+            self.minima = np.minimum(np.searchsorted(times, closest - 1e-6), len(times) - 1)
             self.rows = len(times)
 
             dr, dv, closing = self.relative(times)
             sep, v_rel = np.sqrt((dr * dr).sum(0)), np.sqrt((dv * dv).sum(0))
             sep_rate = np.where(sep > 0, closing / np.where(sep > 0, sep, 1), v_rel)
-        self.own = {"t": times, "sep": sep, "sep_rate": sep_rate, "v_rel": v_rel}
+        impact = np.zeros(len(times)) if self.impact is None else (times >= self.impact - 1e-6) * 1.0
+        self.own = {"t": times, "sep": sep, "sep_rate": sep_rate, "v_rel": v_rel, "impact": impact}
         # standing next to each other on the ground doesn't count
         self.flying = ~(self.grounded(a, times) & self.grounded(b, times))
         self.approaches = self.find_approaches(closing)
+
+    def curve(self, t, closest):
+        """Times around the closest approaches, denser the closer, up to one row away on each side."""
+        if not len(closest):
+            return closest
+        dr, dv, _ = self.relative(closest)
+        sep, v_rel = np.sqrt((dr * dr).sum(0)), np.sqrt((dv * dv).sum(0))
+        scale = np.maximum(sep, 0.01) / np.maximum(v_rel, 1e-9)  # the curve bends within about this time
+        before = np.clip(np.searchsorted(t, closest) - 1, 0, len(t) - 2)
+        gap = t[before + 1] - t[before]
+        coarse = np.flatnonzero(gap > scale / 4)
+        coarse = coarse[np.argsort(sep[coarse])[:MAX_CURVES]]
+        if not len(coarse):
+            return coarse.astype(float)
+        steps = np.geomspace(np.minimum(scale[coarse], gap[coarse]) / 10, gap[coarse], CURVE_POINTS)
+        times = np.concatenate([closest[coarse] - steps, closest[coarse] + steps])
+        return times[(times > t[0]) & (times < t[-1])]
 
     def relative(self, t):
         """Position and velocity of b relative to a, and their dot product: negative while they approach."""
@@ -264,7 +295,14 @@ class Pair(Dataset):
             found.append({"pair": self.name, "row": int(k), "note": note, "t": float(t[k]), "sep": float(sep[k]),
                           "v_rel": float(v_rel[k]), "altitude": float(altitude[k]) if altitude is not None else np.nan})
             top = float(sep[k])
-        return sorted(found, key=lambda p: p["sep"])
+        if self.impact is not None:
+            k = self.rows - 1
+            found = [p for p in found if p["row"] < k]
+            found.append({"pair": self.name, "row": k, "note": "", "t": float(t[k]), "sep": float(sep[k]), "v_rel": float(v_rel[k]),
+                          "altitude": float(altitude[k]) if altitude is not None else np.nan})
+        for p in found:
+            p["impact"] = self.impact is not None and p["row"] == self.rows - 1
+        return sorted(found, key=lambda p: (not p["impact"], p["sep"]))
 
     def time_inside(self, approaches, limit):
         """Seconds spent closer than limit around each of these approaches."""
@@ -298,5 +336,5 @@ class Pair(Dataset):
     @cached_property
     def event_list(self):
         """The usual markers of a, plus the closest approach."""
-        closest = [(self.approaches[0]["t"], "closest")] if self.approaches else []
+        closest = [(p["t"], "impact" if p["impact"] else "closest") for p in self.approaches[:1]]
         return sorted(self.a.event_list + closest, key=lambda e: e[0])

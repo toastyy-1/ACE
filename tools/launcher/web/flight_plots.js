@@ -377,13 +377,13 @@ export function flightView(shared) {
   };
 
   /** Zooms the time plots to a few keep-out distances around an approach. */
-  function zoomTo({ t, sep, v_rel }) {
+  function zoomTo({ t, sep, v_rel, impact }) {
     const card = state.cards.find(c => c.isTime && c.full?.series.length);
     if (!card) return;
     const ends = card.full.series.map(s => [s.x[0], s.x.at(-1)]), start = Math.min(...ends.map(e => e[0])), end = Math.max(...ends.map(e => e[1]));
     const half = Math.min(Math.max(5 * Math.max(sep, keepOut()) / v_rel || 0, 0.001 * (end - start)), 0.05 * (end - start));
     for (const c of state.cards) c.chart.yZoom.clear();
-    zoomAll(card.xKey, [Math.max(start, t - half), Math.min(end, t + half)]);
+    zoomAll(card.xKey, [Math.max(start, t - half), impact ? t + half / 4 : Math.min(end, t + half)]);
   }
 
   /** The table above the plots, shown while a plot compares two rockets. */
@@ -411,7 +411,7 @@ export function flightView(shared) {
     const shown = all.filter((a, i) => i < MAX_APPROACHES || all.findIndex(b => b.pair === a.pair) === i);
     if (best) {
       const inside = all.filter(a => a.sep < limit).length;
-      out.push(h("p", {}, h("b", {}, `${best.pair}: ${distance(best.sep)}`), ` at t ${format(best.t, 0.01)} s   `,
+      out.push(h("p", {}, h("b", { className: best.impact ? "bad" : "" }, `${best.pair}: ${best.impact ? "impact" : distance(best.sep)}`), ` at t ${format(best.t, 0.01)} s   `,
         h("span", { className: inside ? "bad" : "" }, inside ? `${inside} of ${all.length} inside keep-out` : "")));
       const head = [["Rockets"], ["Time"], ["Distance", "Between the centers of mass"], ["Relative speed"],
         ["Altitude", "Of the first rocket"], ["Time inside"], [""]];
@@ -419,7 +419,7 @@ export function flightView(shared) {
       const rows = shown.map(a => h("tr", {}, cell(a.pair, ""),
         cell(h("button", { className: "link", title: "Zoom in", onclick: () => zoomTo(a) }, `${format(a.t, 0.01)} s`)),
         cell(distance(a.sep), a.sep < limit ? "num bad" : "num"), cell(quantity(a.v_rel, "m/s")), cell(quantity(a.altitude, "m")),
-        cell(a.sep < limit && a.inside ? quantity(a.inside, "s") : "–"), cell(a.note, "dim small")));
+        cell(a.sep < limit && a.inside ? quantity(a.inside, "s") : "–"), a.impact ? cell("impact", "bad") : cell(a.note, "dim small")));
       out.push(h("div", { className: "scroll" }, h("table", {}, h("thead", {}, h("tr", {}, head.map(([text, title = ""], i) => h("th", { title, className: i ? "num" : "" }, text)))), h("tbody", {}, rows))));
     } else if (!problems.length) out.push(h("p", {}, "Never in the air together"));
     const more = all.length - shown.length;

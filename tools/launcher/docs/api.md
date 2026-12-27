@@ -177,7 +177,7 @@ default. Expressions use CSV columns, derived channels, numbers from the rocket'
 | `POST /api/batch/histogram` `{batch, rocket, column, bins}` | `{edges, counts, stats, unit}`, bins is a number or null |
 | `POST /api/batch/sensitivity` `{batch, rocket, column}` | `[{path, label, unit, correlation, slope, low, high}]`, strongest first. `correlation` is Spearman's, `low` and `high` are the metric at minus and plus spread for a sensitivity study, else null |
 | `POST /api/batch/dispersion` `{batch, rocket, about: "target"\|"mean"}` | `{points: [{sample, x, y}], mean: [x, y], cep, ellipses: [{sigma, x, y, a, b, angle}], airborne, unit: "m"}`: `angle` in radians from x, `airborne` counts samples that were still flying, last position of every sample, x is cross-range and y is downrange, along the line from launch to target |
-| `POST /api/separation` `{sources, keep_out}` | `{approaches: [{pair, t, sep, v_rel, altitude, inside, note}], problems: [text]}`, nearest first |
+| `POST /api/separation` `{sources, keep_out}` | `{approaches: [{pair, t, sep, v_rel, altitude, inside, note, impact}], problems: [text]}`, an impact first, then nearest first |
 | `GET /api/batch/table.csv?batch=&rocket=` | the Table as a file |
 | `GET /api/csv?source=` | the CSV of one flight as a file |
 | `POST /api/batches/{id}/csv` | `{folder, files}`, writes the CSVs of all samples into the batch's `csv/` |
@@ -185,11 +185,15 @@ default. Expressions use CSV columns, derived channels, numbers from the rocket'
 Plot: `{title, x: {label, unit, is_time}, series: [{label, unit, source, y_index, x, y, t}], events: [{t, label, source}],
 problems: [text]}`. Series are thinned to about `points` points inside `range` without losing peaks.
 
-`sep`, `sep_rate` and `v_rel` in a spec make the sources pairwise: one series per two sources of the same run.
+`sep`, `sep_rate`, `v_rel` and `impact` in a spec make the sources pairwise: one series per two sources of the same run.
+Whether two rockets hit each other comes from the sim's `COLLISION` line in the run's log. A pair's data ends there,
+because the sim only flies wreckage afterwards. Around every closest approach a pair has extra rows, from the cubic
+path between the exported ones.
 
 Table: `{columns: [{name, label, unit, kind: "parameter"|"metric", help}], rows: [{sample, id, state, values: [..]}],
 stats: {<column name>: {n, mean, std, min, p05, p50, p95, max}}}`. Parameter columns are named by their path. Metrics
-are the expressions under `metrics` in `plots.json`, each reduced to its last value.
+are the expressions under `metrics` in `plots.json`, each reduced to its last value. One with `"share": true` is 0 or 1 per
+sample; its stats also have `hits`, `share`, `share_low` and `share_high`, in percent with a 95 % confidence range.
 
 ## Texts in the page
 
