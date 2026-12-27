@@ -1,0 +1,118 @@
+{
+  "sim": [
+    {"group": "Time", "keys": [
+      {"key": "time_step", "label": "Time step", "type": "number", "unit": "s", "default": 0.01, "help": "Integration step, and the fc_update period", "above": 0},
+      {"key": "max_time", "label": "Stop at", "type": "number", "unit": "s", "default": 0, "help": "Sim time to stop at. 0 runs forever", "min": 0},
+      {"key": "step_delay", "label": "Delay per step", "type": "number", "unit": "s", "default": 0.001, "help": "Real time sleep between steps, slows the sim down for viewing. 0 is full speed", "min": 0}
+    ]},
+    {"group": "Physics", "keys": [
+      {"key": "integrator", "label": "Integrator", "type": "choice", "default": "rk4", "help": "dop853 only replaces position and velocity, attitude always comes from RK4", "options": ["rk4", "dop853"]},
+      {"key": "gravity", "label": "Earth gravity", "type": "choice", "default": "j2", "options": ["j2", "inverse_square"]},
+      {"key": "drag", "label": "Aerodynamics", "type": "bool", "default": true, "help": "Without it Mach, dynamic pressure and angle of attack stay 0"},
+      {"key": "earth_rotation", "label": "Earth rotates", "type": "bool", "default": true},
+      {"key": "moon_gravity", "label": "Moon gravity", "type": "bool", "default": true},
+      {"key": "sun_gravity", "label": "Sun gravity", "type": "bool", "default": true},
+      {"key": "epoch", "wide": true, "label": "Start date (UTC)", "type": "text", "default": "2026-01-01T00:00:00", "help": "YYYY-MM-DDTHH:MM:SS, places the sun and moon", "pattern": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d"},
+      {"key": "ephemeris", "wide": true, "label": "Ephemeris file", "type": "text", "default": "config/de440s.bsp", "help": "JPL DE440 kernel for the sun and moon"}
+    ]},
+    {"group": "Planet constants", "closed": true, "keys": [
+      {"key": "earth_gm", "label": "Earth GM", "type": "number", "unit": "m³/s²", "help": "Leave empty for the value in planetary_constants.hpp", "above": 0},
+      {"key": "earth_j2", "label": "Earth J2", "type": "number", "help": "Leave empty for the value in planetary_constants.hpp"},
+      {"key": "earth_radius", "label": "Earth radius", "type": "number", "unit": "m", "help": "Leave empty for the value in planetary_constants.hpp", "above": 0},
+      {"key": "moon_gm", "label": "Moon GM", "type": "number", "unit": "m³/s²", "help": "Leave empty for the value in planetary_constants.hpp", "above": 0}
+    ]}
+  ],
+  "imu": [
+    {"group": "Noise", "keys": [
+      {"key": "seed", "label": "Random seed", "type": "integer", "default": 94058}
+    ]},
+    {"group": "Accelerometer", "keys": [
+      {"key": "accelerometer.noise_std", "label": "Noise std", "type": "number", "unit": "m/s²", "default": 0.001, "help": "White noise standard deviation per sample", "min": 0},
+      {"key": "accelerometer.bias", "label": "Bias", "type": "vector", "unit": "m/s²", "default": [0, 0, 0], "help": "Constant bias per axis", "size": 3, "parts": ["x", "y", "z"]},
+      {"key": "accelerometer.bias_walk", "label": "Bias walk", "type": "number", "unit": "m/s²", "default": 0.0, "help": "Bias random walk", "min": 0},
+      {"key": "accelerometer.scale_factor", "label": "Scale factor error", "type": "number", "unit": "%", "default": 0.0},
+      {"key": "accelerometer.range", "label": "Range", "type": "number", "unit": "m/s²", "default": 0.0, "help": "Saturation per axis, 0 is no limit", "min": 0}
+    ]},
+    {"group": "Gyroscope", "keys": [
+      {"key": "gyroscope.noise_std", "label": "Noise std", "type": "number", "unit": "rad/s", "default": 0.0001, "help": "White noise standard deviation per sample", "min": 0},
+      {"key": "gyroscope.bias", "label": "Bias", "type": "vector", "unit": "rad/s", "default": [0, 0, 0], "help": "Constant bias per axis", "size": 3, "parts": ["x", "y", "z"]},
+      {"key": "gyroscope.bias_walk", "label": "Bias walk", "type": "number", "unit": "rad/s", "default": 0.0, "help": "Bias random walk", "min": 0},
+      {"key": "gyroscope.scale_factor", "label": "Scale factor error", "type": "number", "unit": "%", "default": 0.0},
+      {"key": "gyroscope.range", "label": "Range", "type": "number", "unit": "rad/s", "default": 0.0, "help": "Saturation per axis, 0 is no limit", "min": 0}
+    ]}
+  ],
+  "rocket": [
+    {"group": "Vehicle", "keys": [
+      {"key": "name", "label": "Name", "type": "text", "help": "Also names the data file. Has to be different for every rocket", "required": true, "pattern": "[A-Za-z0-9][\\w.-]*"},
+      {"key": "fc", "label": "Flight controller", "type": "controller", "help": "Leave empty to fly without one"},
+      {"key": "nosecone_length", "label": "Nosecone length", "type": "number", "unit": "m", "default": 0.0, "min": 0},
+      {"key": "nosecone_mass", "label": "Nosecone and payload mass", "type": "number", "unit": "kg", "default": 0.0, "help": "Sits on top of the last stage", "min": 0},
+      {"key": "nosecone_com_distance", "label": "Nosecone CoM", "type": "number", "unit": "m", "help": "Back from the nose tip. Empty is 2/3 of the nosecone length", "min": 0},
+      {"key": "inertia_kg_m2", "label": "Fixed inertia", "type": "vector", "unit": "kg m²", "help": "Replaces the sim's own estimate. Empty to use the estimate", "size": 6, "parts": ["Ixx", "Iyy", "Izz", "Ixy", "Ixz", "Iyz"]}
+    ]},
+    {"group": "Start", "keys": [
+      {"key": "_start", "label": "Start from", "type": "start", "help": "Where the rocket is at t = 0"},
+      {"key": "origin_lat", "label": "Launch latitude", "type": "number", "unit": "deg", "default": 0.0, "min": -90, "max": 90, "when": {"start": "ground"}},
+      {"key": "origin_lon", "label": "Launch longitude", "type": "number", "unit": "deg", "default": 0.0, "min": -180, "max": 180, "when": {"start": "ground"}},
+      {"key": "semi_major_axis_km", "label": "Semi-major axis", "type": "number", "unit": "km", "default": 0.0, "help": "From the center of the Earth", "above": 0, "when": {"start": "orbit"}},
+      {"key": "eccentricity", "label": "Eccentricity", "type": "number", "default": 0.0, "min": 0, "below": 1, "when": {"start": "orbit"}},
+      {"key": "inclination_deg", "label": "Inclination", "type": "number", "unit": "deg", "default": 0.0, "when": {"start": "orbit"}},
+      {"key": "raan_deg", "label": "RAAN", "type": "number", "unit": "deg", "default": 0.0, "help": "From the Greenwich meridian at t = 0", "when": {"start": "orbit"}},
+      {"key": "arg_periapsis_deg", "label": "Argument of periapsis", "type": "number", "unit": "deg", "default": 0.0, "when": {"start": "orbit"}},
+      {"key": "true_anomaly_deg", "label": "True anomaly", "type": "number", "unit": "deg", "default": 0.0, "when": {"start": "orbit"}},
+      {"key": "eci_position_m", "label": "Position (ECI)", "type": "vector", "unit": "m", "size": 3, "parts": ["x", "y", "z"], "when": {"start": "eci"}},
+      {"key": "eci_velocity_m_s", "label": "Velocity (ECI)", "type": "vector", "unit": "m/s", "size": 3, "parts": ["x", "y", "z"], "when": {"start": "eci"}},
+      {"key": "initial_attitude_q", "label": "Attitude", "type": "vector", "help": "Body to ECI quaternion. Empty is nose prograde in orbit", "size": 4, "parts": ["w", "x", "y", "z"], "when": {"start": ["orbit", "eci"]}},
+      {"key": "initial_body_rates_rad_s", "label": "Body rates", "type": "vector", "unit": "rad/s", "size": 3, "parts": ["x", "y", "z"], "when": {"start": ["orbit", "eci"]}}
+    ]},
+    {"group": "Target", "keys": [
+      {"key": "target_lat", "label": "Target latitude", "type": "number", "unit": "deg", "default": 0.0, "help": "Aim point given to the flight controller", "min": -90, "max": 90},
+      {"key": "target_lon", "label": "Target longitude", "type": "number", "unit": "deg", "default": 0.0, "min": -180, "max": 180},
+      {"key": "target_vehicle", "label": "Target vehicle", "type": "vehicle", "help": "Another rocket, given to the flight controller"}
+    ]},
+    {"group": "Data export", "keys": [
+      {"key": "track_data", "label": "Export flight data", "type": "bool", "default": false, "help": "Needed for live data and analysis"},
+      {"key": "export_interval", "label": "Export every", "type": "number", "unit": "s", "default": 0.0, "help": "Sim time between rows, 0 is every step", "min": 0}
+    ]}
+  ],
+  "stage": [
+    {"group": "Body", "keys": [
+      {"key": "id", "label": "Id", "type": "integer"},
+      {"key": "geometry.shape", "label": "Shape", "type": "choice", "default": "cylinder", "options": ["cylinder", "cone", "sphere"]},
+      {"key": "geometry.radius", "label": "Radius", "type": "number", "unit": "m", "default": 0.0, "above": 0},
+      {"key": "geometry.cd", "label": "Drag coefficient", "type": "number", "help": "Spheres only. Empty uses the sim's Mach table", "when": {"shape": "sphere"}},
+      {"key": "length", "label": "Length", "type": "number", "unit": "m", "default": 0.0, "help": "Tip to tail", "above": 0, "when": {"shape": ["cylinder", "cone"]}},
+      {"key": "dry_mass", "label": "Dry mass", "type": "number", "unit": "kg", "default": 0.0, "help": "With no fuel", "min": 0},
+      {"key": "com_distance", "label": "CoM, full", "type": "number", "unit": "m", "default": 0.0, "help": "From the stage's tip, with full tanks", "min": 0}
+    ]},
+    {"group": "Propellant", "keys": [
+      {"key": "fuel_mass", "label": "Fuel mass", "type": "number", "unit": "kg", "default": 0.0, "min": 0},
+      {"key": "fuel_length", "label": "Fuel length", "type": "number", "unit": "m", "default": 0.0, "help": "Length of the full propellant column", "min": 0},
+      {"key": "fuel_com_distance", "label": "Fuel CoM, full", "type": "number", "unit": "m", "help": "From the stage's tip. Empty is the same as CoM", "min": 0}
+    ]},
+    {"group": "Engine", "keys": [
+      {"key": "thrust_curve", "label": "Thrust curve", "type": "curve", "required": true},
+      {"key": "engine_distance", "label": "Gimbal point", "type": "number", "unit": "m", "default": 0.0, "help": "From the stage's tip, usually the length", "min": 0},
+      {"key": "gimbal_range_deg", "label": "Gimbal range", "type": "number", "unit": "deg", "default": 0.0, "min": 0},
+      {"key": "rcs_max_moment", "label": "RCS moment", "type": "vector", "unit": "N m", "help": "Torque authority per axis. Empty for no RCS", "size": 3, "parts": ["x", "y", "z"]}
+    ]},
+    {"group": "Fins", "optional": "fins", "when": {"shape": "cylinder"}, "keys": [
+      {"key": "fins.count", "label": "Number of fins", "type": "integer", "default": 0, "min": 3, "max": 8},
+      {"key": "fins.root_chord", "label": "Root chord c_r", "type": "number", "unit": "m", "default": 0.0, "above": 0},
+      {"key": "fins.tip_chord", "label": "Tip chord c_t", "type": "number", "unit": "m", "default": 0.0, "min": 0},
+      {"key": "fins.span", "label": "Span s", "type": "number", "unit": "m", "default": 0.0, "help": "Of one fin", "above": 0},
+      {"key": "fins.sweep", "label": "Sweep length x_t", "type": "number", "unit": "m", "help": "Empty is c_r - c_t"},
+      {"key": "fins.thickness", "label": "Thickness t", "type": "number", "unit": "m", "default": 0.0, "min": 0},
+      {"key": "fins.distance", "label": "Position x_f", "type": "number", "unit": "m", "help": "Root leading edge from the stage's tip. Empty puts the fins at the aft end"},
+      {"key": "fins.cant_deg", "label": "Cant δ₀", "type": "number", "unit": "deg", "default": 0.0},
+      {"key": "fins.mass", "label": "Mass", "type": "number", "unit": "kg", "default": 0.0, "min": 0},
+      {"key": "fins.max_deflection_deg", "label": "Max deflection δ_max", "type": "number", "unit": "deg", "default": 0.0, "help": "0 is a fixed fin", "min": 0},
+      {"key": "fins.max_deflection_rate_deg_s", "label": "Max deflection rate", "type": "number", "unit": "deg/s", "help": "Empty is no limit", "min": 0}
+    ]}
+  ],
+  "new": {
+    "stage": {"id": 1, "geometry": {"shape": "cylinder", "radius": 0.5}, "dry_mass": 100.0, "fuel_mass": 500.0, "length": 5.0, "com_distance": 2.5, "fuel_com_distance": 2.5, "fuel_length": 4.0, "engine_distance": 5.0, "gimbal_range_deg": 5.0},
+    "fins": {"count": 4, "root_chord": 0.6, "tip_chord": 0.3, "span": 0.4, "thickness": 0.01, "mass": 10.0},
+    "rocket": {"name": "rocket", "track_data": true, "export_interval": 0.1, "origin_lat": 0.0, "origin_lon": 0.0, "nosecone_length": 2.0, "nosecone_mass": 50.0, "stage": [{"id": 1, "geometry": {"shape": "cylinder", "radius": 0.5}, "dry_mass": 100.0, "fuel_mass": 500.0, "length": 5.0, "com_distance": 2.5, "fuel_com_distance": 2.5, "fuel_length": 4.0, "engine_distance": 5.0, "gimbal_range_deg": 5.0}]}
+  }
+}

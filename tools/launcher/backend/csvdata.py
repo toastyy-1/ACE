@@ -1,0 +1,187 @@
+"""Reads the sim's CSVs, also while they are being written. Finished runs get a .csv.npy cache that opens instantly."""
+
+import io
+import itertools
+import os
+from collections import OrderedDict
+from pathlib import Path
+from threading import Lock, RLock
+from typing import NamedTuple
+
+import numpy as np
+
+BLOCK = 4 << 20             # bytes of text parsed at a time, small so other requests get their turn
+MEMORY_LIMIT = 1 << 30      # bytes of parsed data kept in memory
+FILES_LIMIT = 5000          # files kept open, cached ones take almost no memory
+TAIL = 200                  # bytes compared to notice that a file was replaced
+CACHE_SUFFIX = ".npy"
+
+_versions = itertools.count(1)
+
+
+class Table(NamedTuple):
+    """The rows read so far. data has one line per column, so a column is contiguous. version changes with the data."""
+    names: list
+    data: np.ndarray
+    version: int
+
+    @property
+    def rows(self):
+        return self.data.shape[1]
+
+
+def parse_rows(text, width):
+    """Parses complete CSV lines into rows x width. Lines with a wrong number of values are skipped, blanks are nan."""
+    if not text.strip():
+        return np.empty((0, width))
+    try:
+        rows = np.loadtxt(io.BytesIO(text), delimiter=",", comments=None, ndmin=2)
+        if rows.shape[1] == width:
+            return rows
+    except ValueError:
+        pass
+    rows = []
+    for line in text.split(b"\n"):
+        cells = line.split(b",")
+        if len(cells) == width:
+            try:
+                rows.append([float(c) if c.strip() else np.nan for c in cells])
+            except ValueError:
+                pass
+    return np.array(rows).reshape(-1, width)
+
+
+class CsvFile:
+    """One CSV. read() only parses what was added since the last call."""
+
+    def __init__(self, path):
+        self.path = Path(path)
+        self.cache = self.path.with_name(self.path.name + CACHE_SUFFIX)
+        self.lock = Lock()
+        self.can_save = True
+        self.reset()
+
+    def reset(self):
+        self.stamp = None
+        self.names = []
+        self.offset = 0         # up to where the text is parsed
+        self.tail = b""         # the text just before offset
+        self.rows = 0
+        self.mapped = False     # data is the cache file, not memory
+        self.data = np.empty((0, 0))
+        self.version = next(_versions)
+
+    @property
+    def memory(self):
+        return 0 if self.mapped else self.data.nbytes
+
+    def read(self, finished=False):
+        """Returns the Table with all complete rows. finished means nothing writes to the file anymore."""
+        with self.lock:
+            stat = self.path.stat()
+            stamp = (stat.st_ino, stat.st_size, stat.st_mtime_ns)
+            if stamp != self.stamp:
+                if self.mapped or stat.st_size < self.offset:
+                    self.reset()
+                if not (finished and not self.offset and self.open_cache(stat)):
+                    self.parse_new(stat.st_size)
+                self.stamp = stamp
+            if finished and self.rows and not self.mapped and self.can_save:
+                self.save_cache()
+            return Table(self.names, self.data[:, :self.rows], self.version)
+
+    def parse_new(self, size):
+        with open(self.path, "rb") as f:
+            if self.offset:
+                f.seek(self.offset - len(self.tail))
+                if f.read(len(self.tail)) != self.tail:
+                    self.reset()
+            if not self.names and not self.read_header(f):
+                return
+            f.seek(self.offset)
+            rest = b""
+            while block := f.read(BLOCK):
+                block = rest + block
+                end = block.rfind(b"\n") + 1  # the last line may be half written
+                rest = block[end:]
+                if end:
+                    self.append(parse_rows(block[:end], len(self.names)), size)
+                    self.offset += end
+                    self.tail = block[max(end - TAIL, 0):end]
+
+    def read_header(self, f):
+        f.seek(0)
+        line = f.readline()
+        if not line.endswith(b"\n"):
+            return False
+        self.names = [n.strip() for n in line.decode("utf-8", "replace").split(",")]
+        self.offset, self.tail = len(line), line[-TAIL:]
+        self.data = np.empty((len(self.names), 0))
+        return True
+
+    def append(self, rows, size):
+        if not len(rows):
+            return
+        needed = self.rows + len(rows)
+        if needed > self.data.shape[1]:
+            # leave room to grow. earlier Tables keep the old array
+            data = np.empty((len(self.names), needed if self.rows == 0 and size <= BLOCK else needed + needed // 2))
+            data[:, :self.rows] = self.data[:, :self.rows]
+            self.data = data
+        self.data[:, self.rows:needed] = rows.T
+        self.rows = needed
+        self.version = next(_versions)
+
+    def open_cache(self, stat):
+        """Uses the cache file if it is newer than the CSV."""
+        try:
+            if self.cache.stat().st_mtime_ns < stat.st_mtime_ns:
+                return False
+            with open(self.path, "rb") as f:
+                return self.read_header(f) and self.map_cache()
+        except OSError:
+            return False
+
+    def map_cache(self):
+        try:
+            data = np.load(self.cache, mmap_mode="r")
+        except (OSError, ValueError, EOFError):
+            return False
+        if data.ndim != 2 or len(data) != len(self.names) or data.dtype != np.float64:
+            return False
+        self.data, self.rows, self.mapped = data, data.shape[1], True
+        return True
+
+    def save_cache(self):
+        tmp = self.cache.with_name(f".{self.cache.name}.tmp")
+        try:
+            with open(tmp, "wb") as f:
+                np.save(f, self.data[:, :self.rows])
+            os.replace(tmp, self.cache)
+            self.map_cache()
+        except OSError:  # a full or read only disk, works without
+            tmp.unlink(missing_ok=True)
+            self.can_save = False
+
+
+_files = OrderedDict()  # path: CsvFile, least recently used first
+_files_lock = RLock()
+
+
+def read(path, finished=False):
+    """Returns the Table of a CSV, from memory as far as possible. Raises OSError if there is no such file."""
+    key = str(path)
+    with _files_lock:
+        file = _files.pop(key, None) or CsvFile(path)
+        _files[key] = file
+    try:
+        table = file.read(finished)
+    except OSError:
+        with _files_lock:
+            _files.pop(key, None)
+        raise
+    with _files_lock:
+        used = sum(f.memory for f in _files.values()) if not file.mapped else 0
+        while len(_files) > 1 and (used > MEMORY_LIMIT or len(_files) > FILES_LIMIT):
+            used -= _files.popitem(last=False)[1].memory
+    return table
