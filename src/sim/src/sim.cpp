@@ -6,6 +6,7 @@
 #include "sim/inc/config.hpp"
 #include "types.hpp"
 #include <cmath>
+#include <cstdio>
 #include <iostream>
 #include <thread>
 #include <chrono>
@@ -13,6 +14,26 @@
 
 
 namespace sim {
+
+    /**
+     * @param rockets rocket array
+     * @param t sim time
+     */
+    static void check_collisions(std::vector<Rocket>& rockets, double t) {
+        for (size_t i = 0; i < rockets.size(); i++) {
+            for (size_t j = i + 1; j < rockets.size(); j++) {
+                Rocket& a = rockets[i];
+                Rocket& b = rockets[j];
+                if (a.is_exploded() || b.is_exploded() || !a.hits(b, consts::TIME_STEP)) continue;
+
+                a.collide();
+                b.collide();
+                double speed = (a.get_state().v - b.get_state().v).mag();
+                std::printf("COLLISION at t = %.2f s: %s hit %s at %.1f m/s\n", t, a.get_name().c_str(), b.get_name().c_str(), speed);
+                std::fflush(stdout);
+            }
+        }
+    }
 
     /**
      * @brief initial constsructor for the sim, starts time at 0 and reads the setup's sim.yaml
@@ -109,6 +130,9 @@ namespace sim {
 
             // increment time step
             t += consts::TIME_STEP;
+
+            // collided rockets explode here, then get deleted above once life_countdown runs out
+            check_collisions(rocket_list, t);
 
             if (hooks.on_step) hooks.on_step(t, rocket_list);
 

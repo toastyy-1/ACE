@@ -256,7 +256,7 @@ void DisplayHud::events(const HudFrame& hud, const HudView& v) const {
     box(x, y, kSideW, h, "EVENTS");
     for (size_t i = 0; i < shown; ++i) {
         const FlightEvent& e = ev[ev.size() - shown + i];
-        const bool lost = hud.rockets[hud.primary].exploded && e.text == "VEHICLE LOST";
+        const bool lost = hud.rockets[hud.primary].exploded && (e.text == "VEHICLE LOST" || e.text == "COLLISION");
         const int ty = y + 36 + (int)i * row;
         Text(clock(e.t).c_str(), x + kInset, ty, kCap, theme::kInactive);
         Text(e.text.c_str(), x + kInset + 80, ty, kCap, lost ? theme::kWarn : theme::kPrimary);

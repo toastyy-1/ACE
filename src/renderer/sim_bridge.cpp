@@ -26,6 +26,7 @@ RocketSnapshot snapshot(const Rocket& rocket, double t) {
     s.active_stage = active;
     s.throttle     = rocket.get_throttle();
     s.exploded     = state.detonation_active;
+    s.collided     = state.collided;
     s.mass         = state.mass;
     s.fuel         = state.fuel;
 

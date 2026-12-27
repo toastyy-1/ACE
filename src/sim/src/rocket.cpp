@@ -78,6 +78,7 @@ RocketState Rocket::get_state() const {
     s.mass        = m_current;
     s.fuel        = m_fuel_current;
     s.detonation_active = exploded;
+    s.collided    = collided;
     return s;
 }
 
@@ -157,6 +158,25 @@ double Rocket::rocket_body_length() const {
         length += props.stages[i].tip_to_end_length;
     }
     return length;
+}
+
+/**
+ * checks if two rockets hit one another
+ * @param subject rocket that potentiAlly got hit
+ * @param dt time step
+ * @return if the two spheres overlapped at any point in the step
+ */
+bool Rocket::hits(const Rocket& subject, double dt) const {
+    Vec3 dr = subject.r - r;
+    Vec3 dv = subject.v - v;
+
+    double dv2 = dv.dot(dv);
+    double t_ca = dv2 > 0 ? std::clamp(dr.dot(dv) / dv2, 0.0, dt) : 0.0;
+    double miss_distance = (dr - dv * t_ca).mag();
+
+    double length = rocket_body_length() + props.nosecone_length;
+    double other_length = subject.rocket_body_length() + subject.props.nosecone_length;
+    return miss_distance < (length + other_length) / 2;
 }
 
 /**

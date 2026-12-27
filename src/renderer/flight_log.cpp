@@ -48,7 +48,7 @@ void FlightLog::Update(const std::vector<RocketSnapshot>& states, double now, do
 
         if (s.exploded && f.exploded_at < 0.0) {
             f.exploded_at = now;
-            event(s.t, "VEHICLE LOST");
+            event(s.t, s.collided ? "COLLISION" : "VEHICLE LOST");
         }
         if (s.active_stage != f.stage) {
             event(s.t, fmt("STAGE %d SEP", f.stage + 1));

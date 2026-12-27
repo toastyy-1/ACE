@@ -139,6 +139,7 @@ struct FinSet {
 // rocket state
 struct RocketState {
     bool detonation_active = false;
+    bool collided = false; // exploded by hitting another rocket
 
     double mass = 0, fuel = 0;
 
@@ -258,6 +259,8 @@ class Rocket {
     void update_dynamics_6DoF_RK4(double current_time);
     void update_mass();
     void update_flight_controller(double current_time);
+    bool hits(const Rocket& other, double dt) const;
+    void collide() { exploded = collided = true; }
 
     ///////////////////////////////////////////////////////////////////////////////////////////////
     // functions used by flight controller                                                       //
@@ -378,6 +381,7 @@ class Rocket {
 
     // rocket explode button
     bool exploded = false;
+    bool collided = false;
 
     ///////////////////////////////////////////////////////////////////////////////////////////////
     // helper functions                                                                          //
