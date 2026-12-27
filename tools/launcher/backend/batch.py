@@ -12,14 +12,14 @@ from concurrent.futures import ThreadPoolExecutor, wait
 
 import numpy as np
 
-from . import layout, runs, setups
+from . import csvdata, layout, runs, setups
 from .layout import ApiError, check_name, read_json, run_dir, write_json, write_text
 
 KINDS = {"monte_carlo": "Monte Carlo", "sweep": "Sweep", "sensitivity": "Sensitivity study"}
 MAX_SAMPLES = 5000
 PREVIEW_ROWS = 50
 SAMPLE_LOG_LINES = 2000
-ROW_BYTES = 2050       # about one row of one rocket, in the CSV and its .npy cache
+ROW_BYTES = 760        # about one row of one rocket in the .npy file, the CSV isn't kept
 LARGE_BATCH = 5e9      # bytes, more than this gets a warning
 LOG_EVERY = 10.0       # seconds between progress lines
 IMU_SEED = "imu.seed"
@@ -318,7 +318,17 @@ class Batch:
         sample["state"] = "running"
         self.changed = True
         runs.fly(flight, program, folder)
+        if flight.record["state"] == "done":
+            self.pack(folder / "data")
         sample.update({key: flight.record[key] for key in ("state", "exit_code", "message")})
+
+    def pack(self, folder):
+        """The .npy files hold the same numbers as the CSVs in a third of the space."""
+        for file in folder.glob("*.csv"):
+            try:
+                csvdata.pack(file)
+            except OSError as e:
+                self.run.log.add("launcher", f"kept {file.relative_to(self.run.folder)}: {e.strerror}")
 
     def try_sample(self, program, sample):
         try:

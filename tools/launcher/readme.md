@@ -23,7 +23,8 @@ delta v and thrust to weight. `example` is read only, press *Duplicate…* to st
   window, the log and live plots stay here.
 - *Batch*: Monte Carlo, sweeps over every combination of values, and sensitivity studies that change one value at a time.
 - *Runs*: everything that was run. Each run has a folder in `data/runs/` with its config, log and data, so a new run
-  never overwrites an old one.
+  never overwrites an old one. Flights of a batch are kept as `.npy` files, a third of the size of their CSVs. *Export
+  CSVs* in the batch makes the CSVs again.
 
 **Analysis**
 - *Flight*: one or several flights over each other, saved views, own plots and channels, separation between rockets.

@@ -1,11 +1,15 @@
-"""Reads the sim's CSVs, also while they are being written. Finished runs get a .csv.npy cache that opens instantly."""
+"""Reads the sim's CSVs, also while they are being written. Finished runs get a .csv.npy cache that opens instantly.
 
+Flights of a batch only keep that cache and a .csv.header with the column names, see pack().
+"""
+
+import csv
 import io
 import itertools
 import os
 from collections import OrderedDict
 from pathlib import Path
-from threading import Lock, RLock
+from threading import Lock, RLock, get_ident
 from typing import NamedTuple
 
 import numpy as np
@@ -15,6 +19,8 @@ MEMORY_LIMIT = 1 << 30      # bytes of parsed data kept in memory
 FILES_LIMIT = 5000          # files kept open, cached ones take almost no memory
 TAIL = 200                  # bytes compared to notice that a file was replaced
 CACHE_SUFFIX = ".npy"
+HEADER_SUFFIX = ".header"    # there instead of the CSV once it is packed
+PACKED = "packed"
 
 _versions = itertools.count(1)
 
@@ -57,6 +63,7 @@ class CsvFile:
     def __init__(self, path):
         self.path = Path(path)
         self.cache = self.path.with_name(self.path.name + CACHE_SUFFIX)
+        self.header = self.path.with_name(self.path.name + HEADER_SUFFIX)
         self.lock = Lock()
         self.can_save = True
         self.reset()
@@ -78,17 +85,32 @@ class CsvFile:
     def read(self, finished=False):
         """Returns the Table with all complete rows. finished means nothing writes to the file anymore."""
         with self.lock:
-            stat = self.path.stat()
-            stamp = (stat.st_ino, stat.st_size, stat.st_mtime_ns)
-            if stamp != self.stamp:
-                if self.mapped or stat.st_size < self.offset:
-                    self.reset()
-                if not (finished and not self.offset and self.open_cache(stat)):
-                    self.parse_new(stat.st_size)
-                self.stamp = stamp
-            if finished and self.rows and not self.mapped and self.can_save:
-                self.save_cache()
+            try:
+                self.read_csv(finished)
+            except FileNotFoundError:
+                self.open_packed()
             return Table(self.names, self.data[:, :self.rows], self.version)
+
+    def read_csv(self, finished):
+        stat = self.path.stat()
+        stamp = (stat.st_ino, stat.st_size, stat.st_mtime_ns)
+        if stamp != self.stamp:
+            if self.mapped or stat.st_size < self.offset:
+                self.reset()
+            if not (finished and not self.offset and self.open_cache(stat)):
+                self.parse_new(stat.st_size)
+            self.stamp = stamp
+        if finished and self.rows and not self.mapped and self.can_save:
+            self.save_cache()
+
+    def open_packed(self):
+        if self.stamp == PACKED:
+            return
+        self.reset()
+        self.names = self.header.read_text(encoding="utf-8").split(",")
+        if not self.map_cache():
+            raise OSError(f"can't read {self.cache}")
+        self.stamp = PACKED
 
     def parse_new(self, size):
         with open(self.path, "rb") as f:
@@ -153,7 +175,7 @@ class CsvFile:
         return True
 
     def save_cache(self):
-        tmp = self.cache.with_name(f".{self.cache.name}.tmp")
+        tmp = self.cache.with_name(f".{self.cache.name}.{get_ident()}.tmp")
         try:
             with open(tmp, "wb") as f:
                 np.save(f, self.data[:, :self.rows])
@@ -185,3 +207,57 @@ def read(path, finished=False):
         while len(_files) > 1 and (used > MEMORY_LIMIT or len(_files) > FILES_LIMIT):
             used -= _files.popitem(last=False)[1].memory
     return table
+
+
+# ---- without the CSV ----
+
+def same_numbers(text, table):
+    """True if the table holds every number of the CSV text. Reads the text in another way than parse_rows."""
+    header, _, body = text.partition(b"\n")
+    if [n.strip() for n in header.decode("utf-8", "replace").split(",")] != table.names or not body.endswith(b"\n"):
+        return False
+    try:
+        rows = [list(map(float, line.split(b","))) for line in body[:-1].split(b"\n")]
+        return np.array_equal(np.array(rows).T, table.data, equal_nan=True)
+    except ValueError:
+        return False
+
+
+def pack(path):
+    """Deletes a finished CSV once its cache holds the same numbers. Returns False if the CSV had to stay."""
+    file = CsvFile(path)
+    table = file.read(finished=True)
+    if not file.mapped or not same_numbers(file.path.read_bytes(), table):
+        return False
+    tmp = file.header.with_name(f".{file.header.name}.{get_ident()}.tmp")
+    tmp.write_text(",".join(table.names), encoding="utf-8")
+    os.replace(tmp, file.header)
+    file.path.unlink()
+    return True
+
+
+def csv_bytes(path):
+    """The CSV as the sim wrote it, or made again from the cache with the same numbers."""
+    try:
+        return Path(path).read_bytes()
+    except FileNotFoundError:
+        table, text = read(path, finished=True), io.StringIO()
+        writer = csv.writer(text, lineterminator="\n")
+        writer.writerow(table.names)
+        writer.writerows(table.data.T.tolist())
+        return text.getvalue().encode()
+
+
+def has_data(path):
+    """True if there is a CSV that isn't empty, or what is left of a packed one."""
+    path = Path(path)
+    try:
+        return path.stat().st_size > 0
+    except OSError:
+        return path.with_name(path.name + HEADER_SUFFIX).exists()
+
+
+def list_rockets(folder):
+    """Names of the rockets with a CSV in the folder, packed or not."""
+    names = (f.name.removesuffix(HEADER_SUFFIX) for f in Path(folder).iterdir() if not f.name.startswith("."))
+    return sorted({n.removesuffix(".csv") for n in names if n.endswith(".csv")})

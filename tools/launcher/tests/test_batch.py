@@ -2,7 +2,7 @@ import statistics
 import time
 from unittest import mock
 
-from backend import batch, layout, runs
+from backend import analysis, batch, layout, runs
 from backend.layout import ApiError
 from backend.server import Request
 from tests.test_runs import TempRoot
@@ -141,6 +141,21 @@ class Batches(TempRoot):
         self.assertEqual([r["id"] for r in runs.list_runs()], [record["id"]])
         with self.assertRaises(ApiError):
             runs.delete(f"{record['id']}/0004")
+
+    def test_csvs_are_packed_and_exported(self):
+        self.setup("good")
+        # the second sample leaves half a row, so its CSV has to stay
+        (self.root / "program-headless").write_text("#!/bin/sh\nprintf 't,a\\n1,2\\n' > data/one.csv\n"
+                                                    "case $PWD in */0002) printf 3, >> data/one.csv;; esac\n")
+        run = batch.start("good", monte_carlo(samples=3))
+        runs.ACTIVE[run["id"]].finished.wait(10)
+        folder = self.root / "data/runs" / run["id"]
+        files = {n: sorted(f.name for f in (folder / n / "data").iterdir()) for n in ("0001", "0002")}
+        self.assertEqual(files["0001"], ["one.csv.header", "one.csv.npy"])
+        self.assertIn("one.csv", files["0002"])
+        self.assertEqual(analysis.post_export(Request({"id": run["id"]}, {}, {}))["files"], 3)
+        self.assertEqual((folder / "csv/0001_one.csv").read_text(), "t,a\n1.0,2.0\n")
+        self.assertEqual((folder / "csv/0002_one.csv").read_text(), "t,a\n1,2\n3,")
 
     def test_a_failed_sample_does_not_stop_the_batch(self):
         record = self.wait(batch.start(self.setup("picky"), sweep({"path": FUEL, "values": [400, 500]}))["id"])

@@ -76,6 +76,38 @@ class Csv(unittest.TestCase):
         self.cache.write_bytes(b"nonsense")
         self.assertEqual(self.rows(finished=True), [[1, 2]])
 
+    def test_pack(self):
+        text = "t,a\n0.01,2\n1e-05,-3.5\n5,nan\n6,0.1234567890123456789\n"
+        self.write(text)
+        before = self.rows(finished=True)
+        self.assertTrue(csvdata.pack(self.path))
+        self.assertEqual(sorted(f.name for f in self.path.parent.iterdir()), ["r.csv.header", "r.csv.npy"])
+        for forget in (False, True):  # with the file still in memory, and after a restart
+            if forget:
+                csvdata._files.clear()
+            np.testing.assert_array_equal(self.rows(finished=True), before)
+            self.assertEqual(csvdata.read(self.path).names, ["t", "a"])
+        self.assertEqual((csvdata.has_data(self.path), csvdata.list_rockets(self.path.parent)), (True, ["r"]))
+
+        # and back again
+        again = csvdata.csv_bytes(self.path)
+        self.path.write_bytes(again)
+        csvdata._files.clear()
+        self.cache.unlink()
+        np.testing.assert_array_equal(self.rows(), before)
+
+    def test_pack_keeps_a_csv_it_is_not_sure_of(self):
+        for text in ("t,a\n1,2\n3,", "t,a\n1,2\n3\n", "t,a\n1,\n", "t,a\n", ""):
+            with self.subTest(text=text):
+                self.write(text)
+                self.assertFalse(csvdata.pack(self.path))
+                self.assertEqual(self.path.read_text(), text)
+                self.assertFalse(csvdata.has_data(self.path.with_name("other.csv")))
+        self.write("t,a\n1,2\n")
+        np.save(self.cache, np.array([[1.0], [3.0]]))  # a wrong copy
+        self.assertFalse(csvdata.pack(self.path))
+        self.assertTrue(self.path.exists())
+
     def test_missing(self):
         with self.assertRaises(OSError):
             csvdata.read(self.path)

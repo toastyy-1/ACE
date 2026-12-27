@@ -224,6 +224,8 @@ class Pages(unittest.TestCase):
         self.type(self.field("Stop at"), 100)
         self.click("Start 12 runs")
         self.wait(lambda: "12 of 12" in self.find("#sim").text)
+        self.click("Export CSVs")
+        self.wait(lambda: len(list((self.root / "data/runs").glob("*/csv/*.csv"))) == 12)
         self.click("Open in analysis")
         self.wait(lambda: "12 of 12 samples" in self.find("#analysis").text)
         self.wait(lambda: self.visible("#analysis .batch canvas") >= 6)

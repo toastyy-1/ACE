@@ -273,10 +273,10 @@ function dataPanel(id, onChange) {
   const values = valuesPanel(), plots = plotsPanel(() => onChange());
   values.onChoose = () => onChange();
   values.chooser.addEventListener("toggle", () => { if (values.chooser.open) onChange(); });
-  const plotsLabel = h("label", {}, "Plots ", plots.view);
+  const plotsLabel = h("label", {}, "Plots ", plots.view), csv = h("a", { className: "button", download: "" }, "CSV");
   const el = h("div", { className: "panel" },
-    h("div", { className: "row" }, h("strong", {}, "Data"), h("label", {}, "Rocket ", rocket), plotsLabel), note, values.el, plots.el);
-  const show = hasData => { note.hidden = hasData; for (const part of [plotsLabel, values.el, plots.el]) part.hidden = !hasData; };
+    h("div", { className: "row" }, h("strong", {}, "Data"), h("label", {}, "Rocket ", rocket), plotsLabel, csv), note, values.el, plots.el);
+  const show = hasData => { note.hidden = hasData; for (const part of [plotsLabel, csv, values.el, plots.el]) part.hidden = !hasData; };
   show(false);
 
   function sources(run) {
@@ -296,6 +296,8 @@ function dataPanel(id, onChange) {
     let now = "";
     try { now = await values.update(wanted); } catch (e) { if (!e.status) throw e; }
     show(now !== "");
+    csv.hidden ||= wanted.length > 1;
+    csv.href = `/api/csv?source=${encodeURIComponent(wanted[0])}`;
     setText(note, isActive(run) ? "Waiting for data" : "No data");
     if (now && (force || now !== last)) await plots.update(wanted);
     last = now;
@@ -310,10 +312,15 @@ function samplesPanel(run) {
   let paths = null, labels = new Map(), first = null, samples = [];
   const bar = h("progress", { max: 1, value: 0, ariaLabel: "Progress" }), text = h("span");
   const state = h("select", { ariaLabel: "Samples to show", onchange: () => fill() }, ["all", "queued", "running", "done", "failed", "stopped"].map(s => h("option", { value: s === "all" ? "" : s }, s)));
-  const head = h("tr"), body = h("tbody");
+  const head = h("tr"), body = h("tbody"), exported = h("code", { className: "dim" });
+  const exporter = h("button", { hidden: true, onclick: () => attempt("export", async () => {
+    exporter.disabled = true;
+    setText(exporter, "Exporting…");
+    setText(exported, (await api(`/api/batches/${encodeURIComponent(run.id)}/csv`, {})).folder);
+  }).finally(() => { exporter.disabled = false; setText(exporter, "Export CSVs"); }) }, "Export CSVs");
   const el = h("div", { className: "panel" },
     h("div", { className: "row" }, bar, text),
-    h("div", { className: "row" }, h("strong", {}, "Samples"), h("label", {}, "Show ", state)),
+    h("div", { className: "row" }, h("strong", {}, "Samples"), h("label", {}, "Show ", state), exporter, exported),
     h("div", { className: "scroll samples" }, h("table", {}, h("thead", {}, head), body)));
 
   function progress(now) {
@@ -345,6 +352,7 @@ function samplesPanel(run) {
 
   async function update(now) {
     progress(now);
+    exporter.hidden = isActive(now) || !now.progress?.done;
     samples = await api(`/api/batches/${encodeURIComponent(run.id)}/samples`);
     if (!paths && samples.length) {
       try { labels = new Map((await api(`/api/setups/${encodeURIComponent(run.setup)}/parameters`)).map(p => [p.path, p])); } catch (e) { if (!e.status) throw e; }

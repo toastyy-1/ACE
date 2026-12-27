@@ -257,7 +257,7 @@ def post_channels(request):
     d = open_source(source)
     run = source.split(":", 1)[0]
     folder = DATA if run == "files" else run_dir(run) / "data"
-    return flight_channels(d, len(list(folder.glob("*.csv"))) > 1)
+    return flight_channels(d, len(csvdata.list_rockets(folder)) > 1)
 
 
 def get_sources(request):
@@ -269,19 +269,27 @@ def get_sources(request):
             if not samples:
                 continue
             folder = folder / samples[0]
-        rockets = [name for name in names if has_data(folder / "data" / f"{name}.csv")]
+        rockets = [name for name in names if csvdata.has_data(folder / "data" / f"{name}.csv")]
         if rockets:
             found.append({**{k: record.get(k) for k in ("id", "kind", "label", "setup", "state", "started")},
                           "rockets": rockets, "samples": samples})
-    files = [{"name": f.stem, "modified": f.stat().st_mtime, "size": f.stat().st_size} for f in DATA.glob("*.csv") if has_data(f)]
+    files = [{"name": f.stem, "modified": f.stat().st_mtime, "size": f.stat().st_size} for f in DATA.glob("*.csv") if csvdata.has_data(f)]
     return {"runs": found, "files": sorted(files, key=lambda f: -f["modified"])}
 
 
-def has_data(path):
-    try:
-        return path.stat().st_size > 0
-    except OSError:
-        return False
+def get_csv(request):
+    """The CSV of one flight as a file."""
+    source = request.query.get("source", "")
+    run, _, rocket = source.partition(":")
+    path = csv_path(DATA if run == "files" else run_dir(run) / "data", rocket)
+    if not csvdata.has_data(path):
+        raise ApiError(f"There is no data for {rocket} yet.", 404)
+    return csv_file(csvdata.csv_bytes(path), f"{rocket if run == 'files' else f'{run}_{rocket}'}.csv")
+
+
+def csv_file(content, name):
+    from .server import Raw  # server.py imports this module
+    return Raw(content, "text/csv", re.sub(r"[^\w.-]+", "_", name))
 
 
 # ---- plots ----
@@ -508,7 +516,7 @@ class Batch:
         d = Dataset(rocket, read_table(self.file(sample, rocket), rocket, True), defs, lambda: self.constants(sample, rocket))
         if not paired:
             return d
-        others = [f.stem for f in sorted(self.file(sample, rocket).parent.glob("*.csv")) if f.stem != rocket]
+        others = [name for name in csvdata.list_rockets(self.file(sample, rocket).parent) if name != rocket]
         pairs = [Pair(d, self.open(sample, other, defs)) for other in others]
         if not pairs:
             raise ExprError("Needs a setup with two or more rockets.")
@@ -632,15 +640,30 @@ def post_table(request):
 
 
 def get_table_csv(request):
-    from .server import Raw  # server.py imports this module
     batch, rocket = batch_in(request)
     table, out = make_table(batch, rocket), io.StringIO()
     writer = csv.writer(out, lineterminator="\n")
     writer.writerow(["sample", "state", *(f"{c['label']} [{c['unit']}]" if c["unit"] else c["label"] for c in table["columns"])])
     for row in table["rows"]:
         writer.writerow([row["sample"], row["state"], *("" if v is None or v != v else repr(float(v)) for v in row["values"])])
-    name = re.sub(r"[^\w.-]+", "_", f"{batch.id}_{rocket}.csv")
-    return Raw(out.getvalue().encode(), "text/csv", name)
+    return csv_file(out.getvalue().encode(), f"{batch.id}_{rocket}.csv")
+
+
+def post_export(request):
+    """Writes the CSVs of every sample into one folder of the batch, <sample>_<rocket>.csv."""
+    batch = load_batch(request.params["id"])
+    if runs.get_record(batch.id)["state"] in runs.ACTIVE_STATES:
+        raise ApiError("wait until the batch is over", 409)
+    folder, files = batch.folder / "csv", 0
+    folder.mkdir(exist_ok=True)
+    for sample in batch.over:
+        data = batch.folder / sample["id"] / "data"
+        for rocket in csvdata.list_rockets(data) if data.is_dir() else ():
+            path = csv_path(data, rocket)
+            if csvdata.has_data(path):
+                (folder / f"{sample['id']}_{rocket}.csv").write_bytes(csvdata.csv_bytes(path))
+                files += 1
+    return {"folder": str(folder), "files": files}
 
 
 def post_histogram(request):
@@ -847,6 +870,8 @@ ROUTES = [
     ("POST", "/api/batch/plot", post_batch_plot),
     ("POST", "/api/batch/table", post_table),
     ("GET", "/api/batch/table.csv", get_table_csv),
+    ("GET", "/api/csv", get_csv),
+    ("POST", "/api/batches/{id}/csv", post_export),
     ("POST", "/api/batch/histogram", post_histogram),
     ("POST", "/api/batch/sensitivity", post_sensitivity),
     ("POST", "/api/batch/dispersion", post_dispersion),

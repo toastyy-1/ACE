@@ -47,8 +47,10 @@ data/runs/<id>/                     one run, id is YYYYMMDD-HHMMSS-<setup>
   config/de440s.bsp, build, src     links into the repo, so the sim finds its files
   data/<rocket>.csv                 written by the sim
   data/<rocket>.csv.npy             cache made by csvdata.py once the run is over
+  data/<rocket>.csv.header          column names, for a batch's samples in place of the CSV
 data/runs/<id>/<0001...>/           for a batch: every sample is a run folder like the above
 data/runs/<id>/build, program-headless   for a batch: copies, so a rebuild can't change a running batch
+data/runs/<id>/csv/                 for a batch: exported CSVs, <sample>_<rocket>.csv
 data/runs/<id>/batch.json           for a batch: {"definition", "samples": [{"id", "values", "state", "exit_code", "message"}]}
 data/trash/                         deleted setups
 ```
@@ -152,6 +154,9 @@ Every sample runs headless with `step_delay: 0` and `track_data: true` on all ro
 
 ## Analysis (`csvdata.py`, `expr.py`, `analysis.py`)
 
+A finished sample of a batch has no CSV: `csvdata.pack` deletes it once the `.npy` file is checked to hold the same
+numbers. A CSV that ends in half a row, or of a sample that failed or was stopped, stays.
+
 A *source* is one CSV: `<run id>:<rocket>`, `<batch id>/<sample>:<rocket>`, or `files:<name>` for `data/<name>.csv`.
 `samples` in `/api/sources` is the list of finished sample ids, or null for a single run.
 
@@ -174,6 +179,8 @@ default. Expressions use CSV columns, derived channels, numbers from the rocket'
 | `POST /api/batch/dispersion` `{batch, rocket, about: "target"\|"mean"}` | `{points: [{sample, x, y}], mean: [x, y], cep, ellipses: [{sigma, x, y, a, b, angle}], airborne, unit: "m"}`: `angle` in radians from x, `airborne` counts samples that were still flying, last position of every sample, x is cross-range and y is downrange, along the line from launch to target |
 | `POST /api/separation` `{sources, keep_out}` | `{approaches: [{pair, t, sep, v_rel, altitude, inside, note}], problems: [text]}`, nearest first |
 | `GET /api/batch/table.csv?batch=&rocket=` | the Table as a file |
+| `GET /api/csv?source=` | the CSV of one flight as a file |
+| `POST /api/batches/{id}/csv` | `{folder, files}`, writes the CSVs of all samples into the batch's `csv/` |
 
 Plot: `{title, x: {label, unit, is_time}, series: [{label, unit, source, y_index, x, y, t}], events: [{t, label, source}],
 problems: [text]}`. Series are thinned to about `points` points inside `range` without losing peaks.
