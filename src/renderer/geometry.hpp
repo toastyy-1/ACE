@@ -39,6 +39,9 @@ Mesh buildCone(int sides);
 // shifts the texture east as a fraction of a full turn.
 Mesh buildSphere(float radius, int rings, int sectors, float lonOffset = 0.0f);
 
+// Unit sphere of near-equal triangles, with no poles: an icosahedron split `level` times.
+Mesh buildIcosphere(int level, RColor col);
+
 // Flat (n+1)x(n+1) grid spanning [-1,1]^2 in the XY plane (z = 0). Used as the
 // shared terrain chunk: vs_terrain reads pos.xy as the position within a chunk
 // and wraps it onto the sphere. With `skirt`, the border is duplicated once more

@@ -4,6 +4,7 @@
 #include "../render_backend.hpp"
 #include "coastline.hpp"
 #include "earth.hpp"
+#include "explosion.hpp"
 #include "ground.hpp"
 #include "hud.hpp"
 #include "models.hpp"
@@ -46,6 +47,7 @@ public:
     void DrawLines(const LineVertex* v, size_t count, float width, bool on_top) override;
     void DrawRocket(const RocketFrame& f) override;
     void DrawEarth(const EarthFrame& f) override;
+    void DrawExplosions(const ExplosionFrame& f) override;
     void DrawSky(const SkyFrame& f) override;
     void DrawLabel(const RVec3& pos, const char* text, RColor c, bool left) override;
 
@@ -84,6 +86,7 @@ private:
     Coastline   coast_;
     GroundMarks ground_;
     RocketModel rocket_;
+    ExplosionModel explosion_;
     DisplayHud  hud_;
 };
 

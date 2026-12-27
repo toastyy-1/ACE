@@ -30,10 +30,12 @@ RocketSnapshot snapshot(const Rocket& rocket, double t) {
     s.mass         = state.mass;
     s.fuel         = state.fuel;
 
+    s.propellant   = state.fuel;
     for (size_t i = active; i < props.stages.size(); i++) {
         const Stage& st = props.stages[i];
         s.stack.push_back({st.geometry, st.tip_to_end_length, st.fins});
         s.length += st.tip_to_end_length;
+        if ((int)i > active) s.propellant += st.m_fuel_full;
     }
     double s_engine = stage.tip_to_end_length - stage.engine_distance;
     s.cm_dist     = s.length - rocket.get_z_cm();

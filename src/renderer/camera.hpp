@@ -19,6 +19,7 @@ struct CameraTarget {
     Vec3   pad{}, aim{};     // launch site and aim point
     bool   has_pad = false;
     double size = 20.0;      // longest dimension
+    double blast = 0;        // radius of its explosion, 0 when there is none
 };
 
 class CameraRig {

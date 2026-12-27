@@ -67,6 +67,8 @@ public:
     // shaders and renders the supplied domain frame however it likes).
     virtual void DrawRocket(const RocketFrame& f) = 0;
     virtual void DrawEarth(const EarthFrame& f) = 0;
+    // Optional: wreckage and fireballs, drawn after the rockets.
+    virtual void DrawExplosions(const ExplosionFrame& /*f*/) {}
     // Optional: the sun and moon, drawn before the Earth.
     virtual void DrawSky(const SkyFrame& /*f*/) {}
     // Optional: text pinned to a view-space point, drawn with the HUD, to the

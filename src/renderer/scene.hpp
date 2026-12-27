@@ -1,5 +1,6 @@
 #pragma once
 
+#include "mesh.hpp"
 #include "render_types.hpp"
 #include "rmath.hpp"
 #include "../types.hpp"
@@ -70,16 +71,26 @@ struct RocketFrame {
     RVec3 nozzle;          // bell exit, view space (km)
     RVec3 exhaust_dir;     // unit direction the plume travels, view space
 
-    // Detonation. When `exploded` is set the rocket has blown up: the backend
-    // draws the explosion at `center` and no hull/plume, driving the animation
-    // off `det_time`.
+    // Detonation. When `exploded` is set the rocket has blown up and has no hull or
+    // plume. A backend without DrawExplosions can animate its own explosion at
+    // `center` off `det_time`.
     bool  exploded = false;   // this rocket has exploded
     float det_time  = 0.0f;    // seconds elapsed since detonation began
     RVec3 center{};            // rocket position, view space (km) -- explosion anchor
 
     bool  debris = false;      // a spent stage: no thrust line or plume
     float time   = 0.0f;       // wall clock (s), for animation
-    RVec3 up{ 0, 1, 0 };       // local vertical, view space
+};
+
+// Every explosion going on, ready to draw. See explosions.hpp for how they move.
+struct ExplosionFrame {
+    // A torn-off part of a rocket. `id` names its mesh, which never changes.
+    struct Piece { unsigned id; const Mesh* mesh; RMat4 model; RVec3 center; float size; RColor tint; };
+    // A billow of gas: `heat` runs from 1 (white hot) to 0 (smoke).
+    struct Cloud { RVec3 center; float radius, heat, alpha, seed, age; };
+    std::vector<Piece>      pieces;
+    std::vector<Cloud>      clouds;   // far to near
+    std::vector<LineVertex> lines;    // sparks, smoke trails, flashes and shock waves
 };
 
 // One rocket, as the HUD sees it.

@@ -32,6 +32,7 @@ struct RocketSnapshot {
     bool exploded = false;
     bool collided = false;   // exploded by hitting another rocket
     double mass = 0, fuel = 0;
+    double propellant = 0;   // in every stage still attached (kg), `fuel` is the active one
     double length = 0, cm_dist = 0, engine_dist = 0, radius = 0, nose_length = 0;
     bool has_engine = true;
     Vec3 r{}, v{}, a{}, w{}, a_grav{}, a_thrust{}, a_drag{};

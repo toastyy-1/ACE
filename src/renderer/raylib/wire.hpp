@@ -10,7 +10,7 @@
 // is reduced to its outline (FeatureEdges) and drawn "hidden-line": its
 // triangles are first filled in the background colour, pushed slightly back in
 // depth, so whatever is behind the surface is hidden and only its visible edges
-// show. Transparent meshes (plume, explosion) draw just their edges. The shader
+// show. Transparent meshes (the plume) draw just their edges. The shader
 // writes its own log-scale depth (see wire.cpp) so the Earth's horizon and an
 // 11 m rocket share one depth buffer.
 //
@@ -58,6 +58,10 @@ struct Shading {
     // dim to `night` of their colour. 0 = unlit.
     RVec3  light { 0, 1, 0 };
     float  night = 0.0f;
+    // Burning gas, on a unit sphere: the surface boils, and `heat` runs from 1 (white
+    // hot) to 0 (smoke lit by `light`). Ignores every colour above but the alphas.
+    bool   burn = false;
+    float  seed = 0.0f;         // shape of the billow, change it slowly to animate
 };
 
 class Pipeline {
@@ -73,7 +77,7 @@ public:
     void NextFrame();
 
     // Hidden-line occluder: the mesh's triangles in the background colour, or in
-    // `color` when it isn't fully transparent (a solid shape). `s` shades it like
+    // `color` when it isn't fully transparent (a solid shape, see-through below 255). `s` shades it like
     // Edges(), except that `color` replaces the tint.
     void Fill(const GpuMesh& m, const RMat4& model, RColor color = { 0, 0, 0, 0 }, const Shading& s = {});
     // The mesh's outline. Blend mode and depth writes are left to the caller.
@@ -96,13 +100,13 @@ private:
 
     unsigned prog_ = 0;
     int locMvp_ = -1, locModel_ = -1, locTint_ = -1, locFill_ = -1,
-        locHeat_ = -1, locGraze_ = -1, locLight_ = -1;
+        locHeat_ = -1, locGraze_ = -1, locLight_ = -1, locBurn_ = -1;
 
     Mode  mode_ = Mode::None;
     RMat4 viewProj_ = rmath::identity();
     float bg_[4] = { 0, 0, 0, 1 };
     // Last uniform values sent, so unchanged ones aren't re-sent every draw.
-    float tint_[4] = {}, fill_[4] = {}, heat_[4] = {}, graze_[4] = {}, light_[4] = {};
+    float tint_[4] = {}, fill_[4] = {}, heat_[4] = {}, graze_[4] = {}, light_[4] = {}, burn_[4] = {};
 };
 
 }

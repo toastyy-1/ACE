@@ -45,7 +45,7 @@ RColor faded(RColor c, float alpha) { c.a = (unsigned char)(clamp01(alpha) * 255
 
 RVec3 unit(const RVec3& v) { return rmath::normalize(v); }
 
-// Additive, see-through, no depth write: plume and explosion layers.
+// Additive, see-through, no depth write: the plume's Mach diamonds.
 Material glow(RColor c, float alpha) {
     Material m;
     m.color       = { c.r, c.g, c.b, (unsigned char)(clamp01(alpha) * 255.0f) };
@@ -57,10 +57,7 @@ Material glow(RColor c, float alpha) {
 } // namespace
 
 void RocketModel::Ensure(RenderBackend& b, const RocketDims& dims) {
-    if (diamond_ == 0) {   // first use: the dimension-independent meshes
-        diamond_ = b.CreateMesh(geom::buildSphere(1.0f, 2, 4));
-        shell_   = b.CreateMesh(geom::buildSphere(1.0f, 8, 12));
-    }
+    if (diamond_ == 0) diamond_ = b.CreateMesh(geom::buildSphere(1.0f, 2, 4));
     if (hull_ != 0 && sameDims(dims_, dims)) { dims_ = dims; return; }
     for (const HullBell& e : cache_) {
         if (sameDims(e.dims, dims)) { hull_ = e.hull; bell_ = e.bell; fins_ = e.fins; dims_ = dims; return; }
@@ -143,8 +140,7 @@ RocketModel::HullBell RocketModel::buildHullBell(RenderBackend& b, const RocketD
 }
 
 void RocketModel::Draw(RenderBackend& b, const RocketFrame& f) const {
-    // Destroyed: the explosion replaces the intact hull + plume entirely.
-    if (f.exploded) { drawDetonation(b, f); return; }
+    if (f.exploded) return;   // drawn by ExplosionModel
 
     // The hull mesh is built nose-at-origin; cm_dist is measured from the top of
     // the stack, below the nosecone, so slide it down by both to land the CoM at
@@ -279,69 +275,6 @@ void RocketModel::drawWake(RenderBackend& b, const RocketFrame& f) const {
         v.push_back({ along(p, f.vel_dir, -back - size), faded({ 255, 90, 20, 255 }, 0.0f) });
     }
     b.DrawLines(v.data(), v.size(), 1.5f);
-}
-
-void RocketModel::drawDetonation(RenderBackend& b, const RocketFrame& f) const {
-    const float a      = f.det_time;    // seconds since detonation
-    const float Dfire  = 1.5f;          // fireball lifetime
-    const float Dtotal = 4.0f;          // incl. lingering smoke
-    if (a > Dtotal) return;             // fully dissipated: the rocket is gone
-
-    // Concentric wire shells about the rocket's position, a few tens of metres
-    // across (floored so small rockets still read), same timeline as bgfx.
-    const float Rmax = (float)(fmax(dims_.radius * 25.0, 30.0) * consts::M_TO_KM);   // km
-    auto shell = [&](float radiusKm, RColor c, float alpha) {
-        if (alpha <= 0.002f || radiusKm <= 0.0f) return;
-        b.DrawModel(shell_, rmath::placeSphere(f.center, radiusKm), glow(c, alpha));
-    };
-
-    // Flash: a brief bright burst at t=0.
-    if (a < 0.12f) {
-        float p = a / 0.12f;
-        shell(Rmax * (0.5f + 0.6f * p), { 255, 250, 235, 255 }, 1.0f - p);
-    }
-
-    // Fireball: nested layers, ease-out expansion, fading over Dfire.
-    if (a < Dfire) {
-        float p    = a / Dfire;
-        float R    = Rmax * (1.0f - (1.0f - p) * (1.0f - p));   // fast then slowing
-        float env  = 1.0f - p;
-        float turb = 0.9f + 0.15f * f.flick;
-        shell(R * 1.15f * turb, { 200,  70,  20, 255 }, env * 0.55f);   // smoky outer
-        shell(R * 0.85f * turb, { 255, 130,  40, 255 }, env * 0.85f);   // flame body
-        shell(R * 0.50f,        { 255, 230, 180, 255 }, 1.0f - p * p);  // hot core
-    }
-
-    // Shockwave: a fast thin front, gone by 0.6 s.
-    if (a < 0.6f) {
-        float p = a / 0.6f;
-        shell(Rmax * (0.4f + 1.8f * p), { 200, 220, 255, 255 }, (1.0f - p) * 0.5f);
-    }
-
-    // Fragments: thrown out in all directions, slowed by the air, falling as they cool.
-    std::vector<LineVertex> v;
-    const int n = 110;
-    for (int i = 0; i < n; ++i) {
-        const float z = 1.0f - 2.0f * (i + 0.5f) / n, r = sqrtf(1.0f - z * z), th = 2.399963f * i;
-        const RVec3 dir = { r * cosf(th), z, r * sinf(th) };
-        const float reach = Rmax * 1000.0f * (1.2f + 2.6f * hash(i, 1)), life = 1.5f + 2.5f * hash(i, 2);
-        if (a > life) continue;
-        auto at = [&](float t) {
-            t = fmaxf(t, 0.0f);
-            return along(along(f.center, dir, reach * (1.0f - expf(-1.6f * t))), f.up, -4.9f * t * t);
-        };
-        const float q = a / life;
-        v.push_back({ at(a), faded(mix({ 255, 240, 200, 255 }, { 255, 90, 20, 255 }, q), 1.0f - q) });
-        v.push_back({ at(a - 0.12f), faded({ 255, 90, 20, 255 }, 0.0f) });
-    }
-    b.DrawLines(v.data(), v.size(), 1.5f);
-
-    // Lingering smoke: a dim shell that slowly grows and fades out by Dtotal.
-    const float s0 = Dfire * 0.6f;
-    if (a > s0) {
-        float q = clamp01((a - s0) / (Dtotal - s0));
-        shell(Rmax * (1.0f + 0.6f * q), { 120, 80, 60, 255 }, (1.0f - q) * 0.45f);
-    }
 }
 
 }

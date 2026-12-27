@@ -28,7 +28,7 @@ const char* CameraRig::Name() const {
     }
 }
 
-double CameraRig::minDist(const CameraTarget& t) const { return std::max(t.size, 2.0) * consts::M_TO_KM; }
+double CameraRig::minDist(const CameraTarget& t) const { return std::max({ t.size, 2.0, t.blast * 2.2 }) * consts::M_TO_KM; }
 
 void CameraRig::Retarget(const Vec3& from, const Vec3& to) {
     const Vec3 gap = ViewSpace::turn(from - to) * consts::M_TO_KM;
@@ -125,7 +125,7 @@ RCamera CameraRig::Update(const CameraTarget& tgt, const ViewSpace& view, double
         // Leave once the rocket is out of reach or has set below the horizon.
         const bool below = range > 1e5 && look.unit().dot(padUp) < -0.02;
         if (tgt.has_pad && range < kPadRange && !below) {
-            const double fit = 2.0 * std::atan(tgt.size * 1.5 / (look.mag() * consts::KM_TO_M)) * consts::RAD_TO_DEG;
+            const double fit = 2.0 * std::atan(std::max(tgt.size * 1.5, tgt.blast * 1.3) / (look.mag() * consts::KM_TO_M)) * consts::RAD_TO_DEG;
             lastUp_ = padUp;
             return { toF(eye), { 0, 0, 0 }, toF(padUp), (float)std::clamp(fit * zoom_, 0.02, 75.0) };
         }

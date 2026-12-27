@@ -76,7 +76,6 @@ RocketFrame makeRocketFrame(const RocketSnapshot& st, const ViewSpace& view, flo
     f.vel_dir = ViewSpace::dir(air);
     f.nozzle  = view.at(st.r + nose * pivot - push * f.dims.bell_length);
     f.exhaust_dir = ViewSpace::dir(-push);
-    f.up      = ViewSpace::dir(st.r);
 
     f.center   = view.at(st.r);
     f.exploded = det_time >= 0.0;

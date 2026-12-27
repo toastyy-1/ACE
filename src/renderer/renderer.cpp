@@ -29,6 +29,7 @@ void Renderer::Run() {
 
         rockets_ = playback_.Update(bridge_.Latest(), now, dt);
         for (RocketSnapshot& r : rockets_) r = toEcef(std::move(r));
+        explosions_.Update(rockets_, primary_id_, dt);
         primary_ = 0;
         for (size_t i = 0; i < rockets_.size(); ++i) if (rockets_[i].id == primary_id_) primary_ = (int)i;
         if (!rockets_.empty()) primary_id_ = rockets_[primary_].id;
@@ -57,6 +58,7 @@ CameraTarget Renderer::target() const {
     t.aim     = r.start.target_r_ecef;
     t.has_pad = f.from_ground;
     t.size    = std::max(r.length + r.nose_length, 2.0 * r.radius);
+    t.blast   = explosions_.Reach(r.id);
     return t;
 }
 
@@ -77,7 +79,8 @@ void Renderer::handleInput(double dt) {
 void Renderer::drawFrame(double dt) {
     ViewSpace view;
     if (!rockets_.empty()) view.origin = rockets_[primary_].r;
-    const RCamera cam = camera_.Update(target(), view, dt);
+    RCamera cam = camera_.Update(target(), view, dt);
+    explosions_.Shake(cam, view);
     const Scene s{ backend_, view, cam, rockets_, log_, primary_ };
 
     // Near follows the closest thing in view, far reaches just past the planet.
@@ -99,6 +102,7 @@ void Renderer::drawFrame(double dt) {
     if (toggles_[kPath].on)       trails_.Draw(s);
     if (toggles_[kEffects].on)    effects_.Draw(s);
     drawRockets(s);
+    explosions_.Draw(s);
     if (toggles_[kForces].on)     overlays_.DrawForces(s);
     if (toggles_[kFins].on)       overlays_.DrawFins(s);
     backend_.End3D();

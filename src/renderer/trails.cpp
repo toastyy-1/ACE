@@ -13,6 +13,7 @@ constexpr size_t kVertexBudget = 900000;   // per frame, every trail together
 
 void Trails::Update(const std::vector<RocketSnapshot>& states) {
     for (const RocketSnapshot& s : states) {
+        if (s.exploded) continue;   // now a wreck on a clock of its own
         Trail& tr = trails_[s.id];
         const bool burn = s.throttle > 0.0;
         if (tr.pts.empty()) { tr.pts.push_back({ s.r, burn }); tr.last = s; continue; }
@@ -64,6 +65,7 @@ void Trails::Draw(const Scene& s) {
         if (live) to(live->r, live->throttle > 0.0);
     };
     for (const auto& [id, tr] : trails_) {
+        if (tr.pts.empty()) continue;
         const RocketSnapshot* live = nullptr;
         for (const RocketSnapshot& r : s.rockets) if (r.id == id) live = &r;
         draw(tr, live, live && live == &s.rockets[s.primary]);

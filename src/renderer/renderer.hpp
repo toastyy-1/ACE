@@ -2,6 +2,7 @@
 
 #include "camera.hpp"
 #include "effects.hpp"
+#include "explosions.hpp"
 #include "flight_log.hpp"
 #include "overlays.hpp"
 #include "playback.hpp"
@@ -40,6 +41,7 @@ private:
     Predictor predictor_;
     Effects   effects_;
     Overlays  overlays_;
+    Explosions explosions_;
 
     std::vector<RocketSnapshot> rockets_;   // this frame, ECEF
     int primary_    = 0;                    // index of the selected rocket

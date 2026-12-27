@@ -37,6 +37,7 @@ void RaylibBackend::Init(int width, int height, const char* title) {
     earth_.Init();
     coast_.Init();
     sky_.Init();
+    explosion_.Init();
     hud_.Init();
 }
 
@@ -44,6 +45,7 @@ void RaylibBackend::Shutdown() {
     earth_.Shutdown();
     coast_.Shutdown();
     sky_.Shutdown();
+    explosion_.Shutdown();
     for (wire::GpuMesh& m : meshes_) wire::Destroy(m);
     for (::Texture2D& t : textures_) UnloadTexture(t);
     wire_.Shutdown();
@@ -187,6 +189,10 @@ void RaylibBackend::DrawRocket(const RocketFrame& f) {
     heat_    = f.heating > 0.03f ? f.heating : 0.0f;
     rocket_.Draw(*this, f);
     heat_    = 0.0f;
+}
+
+void RaylibBackend::DrawExplosions(const ExplosionFrame& f) {
+    explosion_.Draw(wire_, f, cam_, GetScreenHeight(), haveSun_ ? &sunDir_ : nullptr);
 }
 
 void RaylibBackend::DrawEarth(const EarthFrame& f) {

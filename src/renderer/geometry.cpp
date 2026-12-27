@@ -1,7 +1,10 @@
 #include "geometry.hpp"
 #include "rmath.hpp"
 #include "../sim_constants.hpp"
+#include <algorithm>
 #include <cmath>
+#include <map>
+#include <utility>
 
 namespace renderer::geom {
 
@@ -160,6 +163,45 @@ Mesh buildSphere(float radius, int rings, int sectors, float lonOffset) {
             m.idx.push_back(a); m.idx.push_back(c); m.idx.push_back(b);
             m.idx.push_back(b); m.idx.push_back(c); m.idx.push_back(d);
         }
+    }
+    return m;
+}
+
+Mesh buildIcosphere(int level, RColor col) {
+    const float g = 1.618034f;
+    std::vector<RVec3> p;
+    for (float a : { -1.0f, 1.0f })
+        for (float b : { -g, g }) { p.push_back({ 0, a, b }); p.push_back({ a, b, 0 }); p.push_back({ b, 0, a }); }
+
+    // Its faces are the triples of corners that all sit one edge (length 2) apart.
+    Mesh m;
+    for (const RVec3& v : p) { const RVec3 n = rmath::normalize(v); m.verts.push_back({ n, n, 0, 0, col }); }
+    auto near = [&](size_t i, size_t j) { return rmath::length(rmath::sub(p[i], p[j])) < 2.1f; };
+    for (uint32_t i = 0; i < 12; ++i)
+        for (uint32_t j = i + 1; j < 12; ++j)
+            for (uint32_t k = j + 1; k < 12; ++k) {
+                if (!near(i, j) || !near(j, k) || !near(i, k)) continue;
+                const bool out = rmath::dot(rmath::cross(rmath::sub(p[j], p[i]), rmath::sub(p[k], p[i])), p[i]) > 0;
+                m.idx.insert(m.idx.end(), { i, out ? j : k, out ? k : j });
+            }
+
+    for (; level > 0; --level) {
+        std::vector<uint32_t> split;
+        std::map<std::pair<uint32_t, uint32_t>, uint32_t> mids;
+        auto mid = [&](uint32_t a, uint32_t b) {
+            auto [it, fresh] = mids.try_emplace(std::minmax(a, b), (uint32_t)m.verts.size());
+            if (fresh) {
+                const RVec3 n = rmath::normalize(rmath::add(m.verts[a].pos, m.verts[b].pos));
+                m.verts.push_back({ n, n, 0, 0, col });
+            }
+            return it->second;
+        };
+        for (size_t t = 0; t < m.idx.size(); t += 3) {
+            const uint32_t a = m.idx[t], b = m.idx[t + 1], c = m.idx[t + 2];
+            const uint32_t ab = mid(a, b), bc = mid(b, c), ca = mid(c, a);
+            split.insert(split.end(), { a, ab, ca, ab, b, bc, ca, bc, c, ab, bc, ca });
+        }
+        m.idx = std::move(split);
     }
     return m;
 }
