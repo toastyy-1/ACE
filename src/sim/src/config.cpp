@@ -3,6 +3,7 @@
 
 #include "sim/inc/config.hpp"
 #include "fkYAML/node.hpp"
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
@@ -187,6 +188,7 @@ std::vector<RocketEntry> load_rocket_config(const std::string& path) {
             rocket.origin_lon = value_or(rn, "origin_lon", 0.0);
             rocket.target_lat = value_or(rn, "target_lat", 0.0);
             rocket.target_lon = value_or(rn, "target_lon", 0.0);
+            rocket.target_vehicle = value_or(rn, "target_vehicle", std::string());
 
             rocket.start_in_orbit = value_or(rn, "start_in_orbit", false);
             rocket.orbit.semi_major_axis = value_or(rn, "semi_major_axis_km", 0.0);
@@ -336,6 +338,18 @@ std::vector<RocketEntry> load_rocket_config(const std::string& path) {
 
             rockets.push_back(rocket);
             ri++;
+        }
+    }
+
+    for (RocketEntry& rocket : rockets) {
+        const std::string& target = rocket.target_vehicle;
+        if (target.empty()) continue;
+        bool found = target != rocket.name && target.size() < FC_MAX_NAME &&
+                     std::any_of(rockets.begin(), rockets.end(), [&](const RocketEntry& other) { return other.name == target; });
+        if (!found) {
+            std::cerr << "config error: '" << path << "' " << rocket.name << " target_vehicle '" << target
+                      << "' must be the name of another rocket (under " << FC_MAX_NAME << " characters), ignoring\n";
+            rocket.target_vehicle.clear();
         }
     }
 

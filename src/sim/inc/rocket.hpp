@@ -275,6 +275,7 @@ class Rocket {
     void rcs_off() { rcs_active = false; }
     void activate_detonation() { exploded = true; }
     void set_flight_controller(const fc_sim_connector::Api& api) { fc_api = api; }
+    void set_target_vehicle(const std::string& target) { target_vehicle = target; }
 
     // rocket owns the flight controller state
     Rocket(Rocket&&) = default;
@@ -321,6 +322,7 @@ class Rocket {
     ///////////////////////////////////////////////////////////////////////////////////////////////
     RocketProps props; // geometric properties of the rocket, set by the config
     std::string name;
+    std::string target_vehicle; 
 
     // flight data csv writer
     std::unique_ptr<DataExport> data_export;

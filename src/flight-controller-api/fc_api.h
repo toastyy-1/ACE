@@ -46,6 +46,7 @@ typedef struct fc_quat { double w, x, y, z; } fc_quat;
 #define FC_DEG_TO_RAD          0.017453292519943295769
 #define FC_RAD_TO_DEG          57.295779513082320876
 #define FC_MAX_FINS            8
+#define FC_MAX_NAME            64
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////
 // VEHICLE DESCRIPTION
@@ -105,6 +106,8 @@ typedef struct fc_vehicle {
     fc_vec3 r_target_ecef;          /* aim point, earth fixed. its norm is the terrain radius there */
 
     double time_step;               /* sim step, also the fc_update period (s) */
+
+    char target_vehicle[FC_MAX_NAME]; /* target rocket */
 } fc_vehicle;
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////

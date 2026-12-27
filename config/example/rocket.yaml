@@ -10,6 +10,7 @@ rockets:
     origin_lon: -101.406
     target_lat: 36.153
     target_lon: -5.346
+    # target_vehicle: rocket_2 # name of another rocket to dock with, given to the fc
 
     start_in_orbit: false # if true, starts on the orbit below
     semi_major_axis_km: 6778.0
