@@ -542,7 +542,7 @@ class Batch:
         return csv_path(self.folder / sample["id"] / "data", rocket)
 
     def open(self, sample, rocket, defs, paired=False):
-        """Returns the Dataset of a finished sample, or its Pair with the rocket that came closest."""
+        """Returns the Dataset of a finished sample, or its Pair with the rocket it hit, else the one that came closest."""
         d = Dataset(rocket, read_table(self.file(sample, rocket), rocket, True), defs, lambda: self.constants(sample, rocket))
         if not paired:
             return d
@@ -550,7 +550,7 @@ class Batch:
         pairs = [Pair(d, self.open(sample, other, defs), find_hit(self.folder / sample["id"], self.setup, rocket, other)) for other in others]
         if not pairs:
             raise ExprError("Needs a setup with two or more rockets.")
-        return min(pairs, key=lambda p: p.own["sep"].min())
+        return min(pairs, key=lambda p: (p.impact is None, p.own["sep"].min()))
 
     @cached_property
     def parameters(self):

@@ -200,8 +200,8 @@ class Pair(Dataset):
             closest = find_root(lambda x: self.relative(x)[2], t[crossed], t[crossed + 1])
             end = np.inf
             if hit:
-                # the sim looks one step ahead, and its log rounds to 0.01 s
-                here = closest[(closest >= hit["t"] - 0.006) & (closest <= hit["t"] + hit["step"] + 0.006)]
+                # the sim checks the step it just took, and its log rounds to 0.01 s
+                here = closest[(closest >= hit["t"] - hit["step"] - 0.006) & (closest <= hit["t"] + 0.006)]
                 end = here[0] if len(here) else min(hit["t"], t[-1])
             self.impact = end if hit and hit["pair"] else None
 

@@ -243,8 +243,8 @@ class Separation(WithData):
         return b
 
     def test_impact(self):
-        # the log says 50.00, the closest point is within the next step
-        p = self.pair(satellite(0, 0), self.passing(0.5), {"t": 49.99, "step": 0.01, "pair": True})
+        # the closest point is within the step before the logged time
+        p = self.pair(satellite(0, 0), self.passing(0.5), {"t": 50.01, "step": 0.01, "pair": True})
         nearest = p.approaches[0]
         self.assertTrue(nearest["impact"])
         self.assertAlmostEqual(nearest["t"], 50, places=5)
@@ -267,6 +267,20 @@ class Separation(WithData):
         plot = post(analysis.post_plot, sources=sources, spec="sep, impact")
         self.assertIn("impact", [e["label"] for e in plot["events"]])
         self.assertEqual(plot["series"][0]["x"][-1], 14)
+
+    def test_batch_prefers_the_rocket_that_was_hit(self):
+        folder = RUNS / "test-analysis-three"
+        self.addCleanup(shutil.rmtree, folder)
+        # c looks closer than b, but b is the one that was hit
+        for name, values in (("", {}), ("0001", {"a": satellite(0, 0), "b": satellite(30, -3), "c": satellite(5, 0)})):
+            write_run(folder / name, {"kind": "sample" if name else "batch", "setup": "s", "rockets": ["a", "b", "c"]}, values)
+        sample = {"id": "0001", "values": {}, "state": "done"}
+        batch = analysis.Batch(folder.name, {"setup": "s", "rockets": ["a", "b", "c"]}, {"samples": [sample]})
+        opened = lambda rocket: batch.open(sample, rocket, Definitions(PLOTS), True)
+        self.assertEqual((opened("a").b.name, opened("a").own["impact"][-1]), ("c", 0))
+        (folder / "0001" / "log.txt").write_text("1\tsim\tCOLLISION at t = 14.00 s: a hit b at 3.0 m/s\n")
+        self.assertEqual((opened("a").b.name, opened("a").own["impact"][-1]), ("b", 1))
+        self.assertEqual(opened("c").own["impact"][-1], 0)
 
     def test_share(self):
         none, some = analysis.share_of(np.zeros(300)), analysis.share_of(np.array([1, 0, 0, 0, np.nan, 1, 0, 0, 0, 0, 0]))
