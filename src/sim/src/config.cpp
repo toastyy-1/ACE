@@ -163,6 +163,22 @@ static FinSet read_fins(const fkyaml::node& st, const Stage& s, const std::strin
 }
 
 /**
+ * @brief reads the list of columns to export
+ * @param n rocket entry
+ * @param where rocket the errors are about
+ * @return the names, empty (every column) if there is no valid list
+ */
+static std::vector<std::string> read_export_columns(const fkyaml::node& n, const std::string& where) {
+    if (!n.is_mapping() || !n.contains("export_columns")) return {};
+    try {
+        return n.at("export_columns").get_value<std::vector<std::string>>();
+    } catch (...) {
+        std::cerr << "config error: " << where << " export_columns must be a list of column names, exporting all of them\n";
+        return {};
+    }
+}
+
+/**
  * @brief reads every rocket entry and its stages
  * @param path rocket yaml file, stage thrust_curve paths are relative to its folder
  * @return one entry per rocket
@@ -182,6 +198,7 @@ std::vector<RocketEntry> load_rocket_config(const std::string& path) {
             rocket.name       = value_or(rn, "name", "rocket_" + std::to_string(ri));
             rocket.track_data = value_or(rn, "track_data", false);
             rocket.export_interval = value_or(rn, "export_interval", rocket.export_interval);
+            rocket.export_columns = read_export_columns(rn, "'" + path + "' rocket " + std::to_string(ri));
             rocket.fc = value_or(rn, "fc", std::string());
 
             rocket.origin_lat = value_or(rn, "origin_lat", 0.0);

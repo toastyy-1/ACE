@@ -116,14 +116,15 @@ make run SETUP=my_setup
 | key | default | meaning |
 | --- | --- | --- |
 | `name` | `rocket_<index>` | identifier, also names the exported data file |
-| `fc` | — | folder name in the setup's `controllers/`, or a path to a `.so`. Omit to fly without a controller |
+| `fc` | — | folder name in the setup's `controllers/`, or a path to a `.so`. |
 | `track_data` | `false` | write this rocket's flight data to `data/<name>.csv` |
 | `export_interval` | `0.0` | sim seconds between exported rows (`0` = every step) |
+| `export_columns` | every column | list of the columns to export |
 | `origin_lat` / `origin_lon` | `0.0` | launch site, degrees |
 | `target_lat` / `target_lon` | `0.0` | aim point, degrees. given to the FC as `r_target_ecef` |
 | `target_vehicle` | — | `name` of another rocket to target. given to the FC as `target_vehicle` |
 | `start_in_orbit` | `false` | start on the orbit below instead of at `origin_lat` / `origin_lon`, nose prograde |
-| `semi_major_axis_km` / `eccentricity` | `0.0` | orbit size (km) and shape, `0 <= eccentricity < 1` |
+| `semi_major_axis_km` / `eccentricity` | `0.0` | orbit size (km) and shape` |
 | `inclination_deg` / `raan_deg` / `arg_periapsis_deg` / `true_anomaly_deg` | `0.0` | orbit orientation and starting point, degrees. RAAN is measured from the greenwich meridian at `t = 0` |
 | `radius` | `0.0` | tank radius (m) |
 | `nosecone_length` | `0.0` | m |
