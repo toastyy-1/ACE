@@ -5,8 +5,9 @@ const FACTORS = { "rad>deg": 180 / Math.PI, "deg>rad": Math.PI / 180, "rad/s>deg
 const KILO = { m: "km", N: "kN", Pa: "kPa", "N m": "kN m" };
 const FONT = "11px system-ui, sans-serif";
 
-/** Picks the unit to show values in: display_units first, then km, kN and kPa for large values. */
-function displayUnit(unit, biggest, displayUnits) {
+/** Picks the unit to show values in: display_units first, then km, kN and kPa for large values. plain keeps it as it is. */
+function displayUnit(unit, biggest, displayUnits, plain) {
+  if (plain) return { unit, k: 1, plain };
   const to = displayUnits[unit], k = FACTORS[`${unit}>${to}`];
   if (k) return { unit: to, k };
   if (KILO[unit] && biggest >= 1e4) return { unit: KILO[unit], k: 1e-3 };
@@ -21,12 +22,12 @@ function ticks(lo, hi, count) {
   return { step, values: out };
 }
 
-/** Formats a number with enough digits to tell steps of the given size apart. */
-export function format(v, step = Math.abs(v) / 1e4) {
+/** Formats a number with enough digits to tell steps of the given size apart. plain never uses 1e+7 for large ones. */
+export function format(v, step = Math.abs(v) / 1e4, plain = false) {
   if (!Number.isFinite(v)) return "–";
   if (v === 0) return "0";
   const big = Math.max(Math.abs(v), step);
-  if (big >= 1e7 || big < 1e-3) return v.toExponential(Math.min(4, Math.max(1, Math.ceil(Math.log10(Math.abs(v) / step)))));
+  if ((big >= 1e7 && !plain) || big < 1e-3) return v.toExponential(Math.min(4, Math.max(1, Math.ceil(Math.log10(Math.abs(v) / step)))));
   return v.toFixed(Math.min(8, Math.max(0, Math.ceil(-Math.log10(step) - 1e-9))));
 }
 
@@ -80,8 +81,8 @@ export class Chart {
   destroy() { this.observer.disconnect(); }
 
   /**
-   * data: {x: {label, unit, isTime}, series: [{label, unit, color, dash, x, y, t, hidden}],
-   *        events: [{t, label}], displayUnits}. series.x, y and t have one value per row
+   * data: {x: {label, unit, isTime, plain}, series: [{label, unit, color, dash, x, y, t, hidden, plain}],
+   *        events: [{t, label}], limit: {unit, y, label} or null, displayUnits}. series.x, y and t have one value per row
    */
   setData(data) {
     this.data = data;
@@ -89,10 +90,10 @@ export class Chart {
     this.panels = units.map(unit => {
       const series = data.series.filter(s => s.unit === unit);
       const e = extent(series.map(s => s.y)) ?? [0, 0];
-      return { key: unit, series, ...displayUnit(unit, Math.max(-e[0], e[1]), data.displayUnits) };
+      return { key: unit, series, ...displayUnit(unit, Math.max(-e[0], e[1]), data.displayUnits, series.some(s => s.plain)) };
     });
     const e = extent(data.series.map(s => s.x)) ?? [0, 0];
-    this.xUnit = displayUnit(data.x.unit, Math.max(-e[0], e[1]), data.displayUnits);
+    this.xUnit = displayUnit(data.x.unit, Math.max(-e[0], e[1]), data.displayUnits, data.x.plain);
     // the first row is one step in, so start the time axis at 0
     const t0 = e[0] > 0 && e[0] < 0.02 * e[1] ? 0 : e[0];
     this.xFull = data.x.isTime && e[1] > e[0] ? [t0, e[1]] : padded(e, 0.03);
@@ -158,7 +159,7 @@ export class Chart {
       g.fillStyle = color("text-2");
       g.textAlign = "right";
       g.textBaseline = "middle";
-      for (const v of yt.values) g.fillText(format(v, yt.step), x - 6, this.py(p, v / p.k));
+      for (const v of yt.values) g.fillText(format(v, yt.step, p.plain), x - 6, this.py(p, v / p.k));
       if (p.unit) {
         g.save();
         g.translate(10, p.y + p.h / 2);
@@ -172,7 +173,7 @@ export class Chart {
     g.textAlign = "center";
     g.textBaseline = "top";
     const bottom = this.area.y + this.area.h;
-    for (const v of xt.values) g.fillText(format(v, xt.step), this.px(v / k), bottom + 5);
+    for (const v of xt.values) g.fillText(format(v, xt.step, this.xUnit.plain), this.px(v / k), bottom + 5);
     g.fillText(this.data.x.label + (this.xUnit.unit ? ` (${this.xUnit.unit})` : ""), x + w / 2, bottom + 20);
 
     if (this.data.x.isTime) this.paintEventLines(g);
@@ -183,6 +184,7 @@ export class Chart {
       g.clip();
       for (const s of p.series) if (!s.hidden) this.paintLine(g, p, s);
       if (!this.data.x.isTime) this.paintEventDots(g, p);
+      if (this.data.limit?.unit === p.key) this.paintLimit(g, p, this.data.limit);
       g.restore();
     }
   }
@@ -205,6 +207,21 @@ export class Chart {
     }
     g.stroke();
     g.setLineDash([]);
+  }
+
+  paintLimit(g, p, { y, label }) {
+    const { x, w } = this.area, b = Math.round(this.py(p, y)) + 0.5;
+    g.strokeStyle = g.fillStyle = this.color("bad");
+    g.lineWidth = 1;
+    g.setLineDash([6, 4]);
+    g.beginPath();
+    g.moveTo(x, b);
+    g.lineTo(x + w, b);
+    g.stroke();
+    g.setLineDash([]);
+    g.textAlign = "right";
+    g.textBaseline = "bottom";
+    g.fillText(label, x + w - 6, b - 2);
   }
 
   paintEventLines(g) {
@@ -282,7 +299,7 @@ export class Chart {
       if (i < 0) return null;
       const a = this.px(s.x[i]), b = this.py(p, s.y[i]);
       if (!s.hidden && a >= x - 1 && a <= x + w + 1 && b >= p.y - 1 && b <= p.y + p.h + 1) this.dot(g, a, b, this.color(s.color));
-      return { x: s.x[i] * this.xUnit.k, y: s.y[i] * p.k, xUnit: this.xUnit.unit, unit: p.unit };
+      return { x: s.x[i] * this.xUnit.k, y: s.y[i] * p.k, xUnit: this.xUnit.unit, unit: p.unit, plain: p.plain, xPlain: this.xUnit.plain };
     });
     if (this.drag?.moved) {
       const r = this.selection();

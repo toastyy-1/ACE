@@ -167,18 +167,28 @@ export function formatSpec({ title, ys, x }) {
   return (title ? `${title}: ` : "") + ys.map(y => y.text).join(", ") + (x.text === "t" ? "" : ` vs ${x.text}`);
 }
 
+/** Names of the channels and functions an expression uses. */
+export function namesIn(text) {
+  try { return tokenize(parseItem(text).expr).map(tok => tok.name).filter(Boolean); } catch { return []; }
+}
+
+/** Reads a CSV into {column name: values}. */
+export function parseCsv(csv) {
+  const lines = csv.split("\n");
+  const header = lines[0].trim().split(",");
+  // the sim may still be writing, so skip rows that aren't complete
+  const rows = lines.slice(1).map(l => l.split(",")).filter(r => r.length === header.length);
+  return Object.fromEntries(header.map((h, c) =>
+    [h, Float64Array.from(rows, r => r[c].trim() === "" ? NaN : Number(r[c]))]));
+}
+
 /** One CSV file. Evaluates expressions over its columns and the derived channels. */
 export class Dataset {
-  constructor(name, csv, config, unitOf) {
+  constructor(name, columns, config, unitOf) {
     this.name = name;
-    const lines = csv.split("\n");
-    const header = lines[0].trim().split(",");
-    // the sim may still be writing, so skip rows that aren't complete
-    const rows = lines.slice(1).map(l => l.split(",")).filter(r => r.length === header.length);
-    this.columns = {};
-    header.forEach((h, c) => { this.columns[h] = Float64Array.from(rows, r => r[c].trim() === "" ? NaN : Number(r[c])); });
-    this.rows = rows.length;
-    this.t = this.columns.t ?? Float64Array.from(rows, (_, i) => i);
+    this.columns = columns;
+    this.rows = Object.values(columns)[0].length;
+    this.t = columns.t ?? Float64Array.from({ length: this.rows }, (_, i) => i);
     this.unitOf = unitOf;
     this.setChannels(config.channels ?? {});
   }

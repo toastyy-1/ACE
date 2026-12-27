@@ -1,16 +1,19 @@
 // page logic: loads files and views, builds the cards, channel list and inputs
 
-import { Dataset, FUNCTIONS, parseItem, parseSpec, formatSpec } from "./expr.js";
+import { Dataset, FUNCTIONS, parseCsv, parseItem, parseSpec, formatSpec, namesIn } from "./expr.js";
 import { Chart, format } from "./chart.js";
+import { Pair, SEPARATION } from "./separation.js";
 
 const CUSTOM = "Custom"; // view for loose plots, always there
 const MAX_LINES = 8;     // number of distinct colours
 const DASHES = [[], [7, 4], [2, 3], [9, 3, 2, 3]];
 const POLL_MS = 2000;
+const MAX_APPROACHES = 12; // rows in the closest approach table, plus the nearest of each pair
+const SAME_RUN_S = 60;     // files written further apart than this may be from different runs
 
 const $ = id => document.getElementById(id);
 const state = {
-  config: {}, files: [], selected: [], follow: true, data: new Map(),
+  config: {}, files: [], selected: [], follow: true, data: new Map(), pairs: new Map(),
   view: null, cards: [], active: null, zoom: new Map(), events: true, colors: new Map(),
 };
 
@@ -60,7 +63,7 @@ async function loadConfig() {
   } catch (e) {
     report("config", e.message);
   }
-  for (const d of state.data.values()) d.setChannels(channels());
+  for (const d of [...state.data.values(), ...state.pairs.values()]) d.setChannels(channels());
 }
 
 async function save(section, name, value) {
@@ -135,6 +138,108 @@ $("delete").onclick = async () => {
   openView(null);
 };
 
+// ---- pairs of files ----
+
+const openFiles = () => state.selected.map(n => state.data.get(n)).filter(Boolean);
+
+/** Every two open files as one dataset. Kept until one of the files changes. */
+function openPairs() {
+  const files = openFiles(), pairs = new Map(), problems = [];
+  if (files.length < 2) problems.push("Needs two or more files from the same run.");
+  for (const [i, a] of files.entries()) {
+    for (const b of files.slice(i + 1)) {
+      const key = JSON.stringify([a.name, b.name]), old = state.pairs.get(key);
+      try {
+        pairs.set(key, old?.a === a && old.b === b ? old : new Pair(a, b, state.config, unitOf));
+      } catch (e) { problems.push(e.message); }
+    }
+  }
+  state.pairs = pairs;
+  return { sources: [...pairs.values()], problems };
+}
+
+/** True if any of the expressions needs two rockets, directly or through a derived channel. */
+function usesPairs(texts, seen = new Set()) {
+  return texts.some(text => namesIn(text).some(n => {
+    if (SEPARATION.includes(n)) return true;
+    if (seen.has(n) || !Object.hasOwn(channels(), n)) return false;
+    seen.add(n);
+    return usesPairs([channels()[n]], seen);
+  }));
+}
+
+/** What to evaluate the expressions on: the open files, or pairs of them. */
+const sourcesFor = texts => usesPairs(texts) ? openPairs() : { sources: openFiles(), problems: [] };
+
+const keepOut = () => Number(localStorage.getItem("keepOut") ?? state.config.keep_out ?? 1000);
+const distance = m => `${format(m, 0.01, true)} m`;
+
+/** The table above the plots, shown while a plot uses two rockets. */
+function renderApproaches() {
+  $("approaches").hidden = !state.cards.some(c => c.paired);
+  if ($("approaches").hidden) return;
+  const limit = keepOut(), { sources, problems } = openPairs(), out = [];
+  if (document.activeElement !== $("keepout")) $("keepout").value = limit;
+
+  if (state.selected.length < 2) {
+    const run = state.files.filter(f => state.files[0].mtime - f.mtime < SAME_RUN_S).map(f => f.name).sort();
+    out.push(h("p", {}, "Pick two or more rockets from the same run in the file menu."));
+    if (run.length > 1) out.push(h("button", { onclick: () => { state.follow = false; selectFiles(run); } }, `Compare the last run (${run.join(", ")})`));
+    return $("approachlist").replaceChildren(...out);
+  }
+  if (problems.length) out.push(h("p", { className: "bad" }, problems.join("  ·  ")));
+  const mtimes = openFiles().map(d => d.mtime);
+  if (Math.max(...mtimes) - Math.min(...mtimes) > SAME_RUN_S) {
+    out.push(h("p", { className: "bad" }, "These files were written at different times. If they are from different runs, the distances mean nothing."));
+  }
+
+  const all = sources.flatMap(p => p.approaches).sort((p, q) => p.sep - q.sep), best = all[0];
+  // the nearest of every pair is always listed, so one close formation can't hide the others
+  const shown = all.filter((p, i) => i < MAX_APPROACHES || p === p.pair.approaches[0]);
+  if (best) {
+    const inside = all.filter(p => p.sep < limit).length;
+    out.push(h("p", {}, h("b", {}, `${best.pair.a.name} and ${best.pair.b.name} came within ${distance(best.sep)}`), ` at t ${format(best.t, 0.01)} s. `,
+      h("span", { className: inside ? "bad" : "" }, inside ? `Inside the keep-out distance: ${inside} of ${all.length} approaches.` : "Nothing came inside the keep-out distance.")));
+    const head = [["Rockets"], ["Time", "Click a time to zoom in on it"], ["Distance", "Between the centers of mass"], ["Relative speed"],
+      ["Altitude", "Of the first rocket"], ["Time inside", "How long they stayed inside the keep-out distance"], [""]];
+    const rows = shown.map(p => h("tr", {},
+      h("td", {}, p.pair.name),
+      h("td", {}, h("button", { title: "Zoom in on this approach", onclick: () => zoomTo(p) }, `${format(p.t, 0.01)} s`)),
+      h("td", { className: p.sep < limit ? "bad" : "" }, distance(p.sep)),
+      h("td", {}, `${format(p.v_rel, 0.001)} m/s`),
+      h("td", {}, `${format(p.altitude / 1e3, 0.01)} km`),
+      h("td", {}, p.sep < limit ? `${format(p.pair.timeInside(p.k, limit), 0.001)} s` : "–"),
+      h("td", { className: "small" }, p.note)));
+    out.push(h("div", { className: "scroll" }, h("table", {},
+      h("thead", {}, h("tr", {}, ...head.map(([text, title = ""]) => h("th", { title }, text)))), h("tbody", {}, ...rows))));
+  } else if (sources.length) {
+    out.push(h("p", {}, "Both rockets were on the ground the whole time."));
+  }
+  const more = all.length - shown.length;
+  out.push(h("p", { className: "small" }, (more > 0 ? `${more} more not listed, none of them a pair's closest. ` : "")
+    + "Distances are between centers of mass, so keep the limit well above the rockets' length. The sim doesn't model collisions."));
+  $("approachlist").replaceChildren(...out);
+}
+
+/** Zooms the time plots to a few keep-out distances around an approach. */
+function zoomTo({ pair, t, sep, v_rel }) {
+  const start = pair.t[0], end = pair.t.at(-1);
+  const half = Math.max(5 * Math.max(sep, keepOut()) / v_rel, 3 * (end - start) / pair.rows);
+  const range = [Math.max(start, t - half), Math.min(end, t + half)];
+  for (const c of state.cards) {
+    if (!c.isTime) continue;
+    state.zoom.set(c.xKey, range);
+    c.chart.yZoom.clear();
+    c.chart.setZoom(range);
+  }
+}
+
+$("keepout").onchange = () => {
+  const value = $("keepout").valueAsNumber;
+  if (value >= 0) localStorage.setItem("keepOut", value); else localStorage.removeItem("keepOut");
+  refresh();
+};
+
 // ---- cards ----
 
 function makeCard(spec) {
@@ -172,6 +277,7 @@ function setSpec(card, spec) {
   card.hidden.clear();
   card.chart.yZoom.clear();
   updateCard(card);
+  renderApproaches();
   renderChannels();
   keepDraft();
 }
@@ -182,9 +288,10 @@ function addCard(spec) {
   $("charts").querySelector(".empty")?.remove();
   $("charts").prepend(card.el);
   updateCard(card);
+  renderApproaches();
   setActive(card);
   keepDraft();
-  $("charts").scrollTop = 0;
+  $("content").scrollTop = 0;
 }
 
 function removeCard(card) {
@@ -211,12 +318,15 @@ function fileColor(name) {
 
 /** Evaluates a card's spec for every open file and redraws it. */
 function updateCard(card) {
-  const problems = new Set(), series = [], files = state.selected.map(n => state.data.get(n)).filter(Boolean);
+  const problems = new Set(), series = [];
   let spec = { title: "", ys: [], x: parseItem("t") };
   try { spec = parseSpec(card.spec); } catch (e) { problems.add(e.message); }
   if (!spec.ys.length && !problems.size) problems.add("Nothing to plot yet. Click a channel on the left, or type one above.");
   if (spec.ys.length > MAX_LINES) problems.add(`Only the first ${MAX_LINES} lines are shown.`);
   const ys = spec.ys.slice(0, MAX_LINES);
+  card.paired = usesPairs([...ys, spec.x].map(i => i.expr));
+  const { sources: files, problems: missing } = sourcesFor([...ys, spec.x].map(i => i.expr));
+  missing.forEach(m => problems.add(m));
 
   let xUnit = "";
   for (const [f, d] of files.entries()) {
@@ -230,8 +340,8 @@ function updateCard(card) {
         const byFile = ys.length === 1 && files.length > 1;
         const label = byFile ? d.name : files.length > 1 ? `${y.label} · ${d.name}` : y.label;
         series.push({
-          label, unit, x: x.v, y: v, t: d.t, key: `${i}/${d.name}`, hidden: card.hidden.has(`${i}/${d.name}`),
-          color: `s${(byFile ? fileColor(d.name) : i) + 1}`, dash: byFile ? [] : DASHES[f % DASHES.length],
+          label, unit, plain: usesPairs([y.expr]), x: x.v, y: v, t: d.t, key: `${i}/${d.name}`, hidden: card.hidden.has(`${i}/${d.name}`),
+          color: `s${(byFile ? fileColor(d.name) : i) + 1}`, dash: DASHES[(byFile ? Math.floor(f / MAX_LINES) : f) % DASHES.length],
         });
       } catch (e) { problems.add(e.message); }
     }
@@ -249,8 +359,10 @@ function updateCard(card) {
   card.plot.hidden = series.length === 0;
   card.chart.xZoom = state.zoom.get(card.xKey) ?? null;
   card.chart.setData({
-    x: { label: card.xLabel, unit: xUnit, isTime: card.isTime }, series,
-    events: state.events ? findEvents() : [], displayUnits: state.config.display_units ?? {},
+    x: { label: card.xLabel, unit: xUnit, isTime: card.isTime, plain: usesPairs([spec.x.expr]) }, series,
+    events: !state.events ? [] : card.paired ? pairEvents(files, card.isTime) : findEvents(),
+    limit: ys.some(y => y.expr === "sep") ? { unit: unitOf("sep"), y: keepOut(), label: "keep-out" } : null,
+    displayUnits: state.config.display_units ?? {},
   });
   renderLegend(card);
 }
@@ -298,6 +410,13 @@ function findEvents() {
   return merged;
 }
 
+/** The usual markers, plus the closest approach of each pair (only the first one if x isn't time). */
+function pairEvents(pairs, isTime) {
+  const closest = pairs.slice(0, isTime ? pairs.length : 1).filter(p => p.approaches.length)
+    .map(p => ({ t: p.approaches[0].t, label: pairs.length > 1 ? `closest ${p.name}` : "closest" }));
+  return [...findEvents(), ...closest].sort((a, b) => a.t - b.t);
+}
+
 let hoverFrame = 0;
 function hover(t) {
   cancelAnimationFrame(hoverFrame);
@@ -305,14 +424,15 @@ function hover(t) {
     for (const card of state.cards) {
       if (!card.series?.length) continue;
       const values = card.chart.drawOver(t), first = values.find(Boolean);
-      values.forEach((v, i) => { card.values[i].textContent = v ? `${format(v.y)} ${v.unit}` : ""; });
-      card.at.textContent = !first ? "" : (card.isTime ? "" : `${card.xLabel} ${format(first.x)} ${first.xUnit}, `) + `t ${format(t, 0.01)} s`;
+      values.forEach((v, i) => { card.values[i].textContent = v ? `${format(v.y, undefined, v.plain)} ${v.unit}` : ""; });
+      card.at.textContent = !first ? "" : (card.isTime ? "" : `${card.xLabel} ${format(first.x, undefined, first.xPlain)} ${first.xUnit}, `) + `t ${format(t, 0.01)} s`;
     }
   });
 }
 
 function refresh() {
   for (const card of state.cards) updateCard(card);
+  renderApproaches();
   if (state.active) { const a = state.active; state.active = null; setActive(a); } else renderChannels();
   const waiting = state.files.length === 0;
   $("charts").querySelector(".empty")?.remove();
@@ -330,13 +450,14 @@ const closedGroups = new Set(["Mass", "Air", "Engine", "Moments", "Fins", "IMU"]
 function channelNames() {
   const names = new Set(Object.keys(channels()));
   for (const n of state.selected) for (const c of Object.keys(state.data.get(n)?.columns ?? {})) names.add(c);
+  if (state.selected.length > 1) SEPARATION.forEach(n => names.add(n));
   return names;
 }
 
 function describe(name) {
   if (channels()[name] !== undefined) {
     let unit = "";
-    for (const n of state.selected) { try { unit = state.data.get(n)?.eval(name).unit ?? ""; break; } catch { /* not in this file */ } }
+    for (const d of sourcesFor([name]).sources) { try { unit = d.eval(name).unit; break; } catch { /* not in this file */ } }
     return { group: "Derived", unit, help: `= ${channels()[name]}` };
   }
   return columnInfo(name);
@@ -445,11 +566,10 @@ completeNames($("command"), async () => {
     addCard(text);
   } else {
     const [, name, expr] = channel;
-    const taken = Object.hasOwn(FUNCTIONS, name) || name === "pi" || state.selected.some(n => state.data.get(n)?.columns[name]);
+    const taken = Object.hasOwn(FUNCTIONS, name) || name === "pi" || SEPARATION.includes(name) || state.selected.some(n => state.data.get(n)?.columns[name]);
     if (taken) return report("command", `"${name}" is already a column or function, pick another name`);
     if (channels()[name] && !confirm(`Replace the channel "${name}"?`)) return;
-    const file = state.data.get(state.selected[0]);
-    try { file?.eval(expr); } catch (e) { return report("command", e.message); }
+    try { sourcesFor([expr]).sources[0]?.eval(expr); } catch (e) { return report("command", e.message); }
     if (!await save("channels", name, expr)) return;
     refresh();
     addCard(name);
@@ -489,7 +609,7 @@ async function selectFiles(names) {
     try {
       const res = await fetch(`/data/${encodeURIComponent(name)}`);
       if (!res.ok) throw new Error((await res.json()).error);
-      const d = new Dataset(name, await res.text(), state.config, unitOf);
+      const d = new Dataset(name, parseCsv(await res.text()), state.config, unitOf);
       d.mtime = mtime;
       d.stride = Number(res.headers.get("X-Stride"));
       state.data.set(name, d);

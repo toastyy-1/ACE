@@ -20,6 +20,10 @@
       "Mach over altitude: mach vs altitude",
       "Position (ECI): rx, ry, rz"
     ],
+    "Separation": [
+      "Separation: sep",
+      "Relative speed: v_rel as relative speed, sep_rate as change in distance"
+    ],
     "Attitude": [
       "Pitch above the horizon: pitch, flight_path_angle",
       "Angle of attack: aoa",
@@ -92,6 +96,7 @@
     "touchdown": "on_ground",
     "exploded": "exploded"
   },
+  "keep_out": 1000,
   "display_units": {
     "rad": "deg",
     "rad/s": "deg/s"
@@ -118,6 +123,11 @@
       "gx gy gz": "gravity, ECI [m/s²]",
       "drag*": "aerodynamic acceleration, ECI [m/s²]",
       "thrust_a*": "thrust acceleration, ECI [m/s²]"
+    },
+    "Separation": {
+      "sep": "distance between the centers of mass of two rockets [m]",
+      "sep_rate": "how fast that distance changes, negative while closing [m/s]",
+      "v_rel": "relative speed [m/s]"
     },
     "Mass": {
       "m": "total mass [kg]",

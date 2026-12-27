@@ -56,7 +56,20 @@ aside { width: 250px; flex: none; overflow: auto; border-right: 1px solid var(--
 .channel.flat .name { color: var(--text-2); }
 .channel .used { background: var(--grid); box-shadow: inset 2px 0 0 var(--accent); }
 
-#charts { flex: 1; min-width: 0; overflow: auto; padding: 12px; display: grid; gap: 12px; align-content: start; grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr)); }
+#content { flex: 1; min-width: 0; overflow: auto; padding: 12px; }
+#approaches { margin-bottom: 12px; }
+#approaches label { color: var(--text-2); font-size: 12px; white-space: nowrap; }
+#approaches label input { width: 100px; }
+#approaches p { margin: 6px 0; }
+#approaches .scroll { overflow-x: auto; }
+#approaches table { border-collapse: collapse; width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; }
+#approaches th { color: var(--text-2); font-weight: 400; font-size: 12px; }
+#approaches th, #approaches td { padding: 3px 14px 3px 0; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--grid); }
+#approaches :is(th, td):is(:first-child, :last-child) { text-align: left; }
+#approaches td button { padding: 0 6px; }
+#approaches .small { color: var(--text-2); font-size: 12px; }
+#approaches .bad { color: var(--bad); font-weight: 600; }
+#charts { display: grid; gap: 12px; align-content: start; grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr)); }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; min-width: 0; }
 .card.active { border-color: var(--accent); }
 .card.wide { grid-column: 1 / -1; }

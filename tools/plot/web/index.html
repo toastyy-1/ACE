@@ -33,7 +33,16 @@
     <p class="hint">Click a name to add it to the outlined plot, or <b>x</b> to use it as the x axis.</p>
     <div id="channels"></div>
   </aside>
-  <section id="charts"></section>
+  <div id="content">
+    <section id="approaches" class="card" hidden>
+      <div class="top">
+        <h3>Closest approaches</h3>
+        <label title="Approaches closer than this are marked">Keep-out distance <input id="keepout" type="number" min="0" step="any"> m</label>
+      </div>
+      <div id="approachlist"></div>
+    </section>
+    <section id="charts"></section>
+  </div>
 </main>
 <dialog id="helpbox">
   <h2>Plotting</h2>
@@ -44,6 +53,7 @@
     <tr><td><code>wx, wy, wz</code></td><td>several lines. Different units get their own panel</td></tr>
     <tr><td><code>z_cm - z_cp as margin [m]</code></td><td>math, with an optional label and unit</td></tr>
     <tr><td><code>Climb: ddt(altitude) [m/s]</code></td><td>with a title</td></tr>
+    <tr><td><code>sep</code></td><td>distance between two rockets. Needs two or more files from the same run</td></tr>
     <tr><td><code>q_kpa = dyn_pressure/1000 [kPa]</code></td><td>saves a new channel to use anywhere (top box only)</td></tr>
   </table>
   <h2>Mouse</h2>

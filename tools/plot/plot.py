@@ -3,6 +3,7 @@
 
   python3 tools/plot/plot.py                             newest file, follows new runs
   python3 tools/plot/plot.py glider int_tvc              these files, overlaid
+  python3 tools/plot/plot.py sat_a sat_b --view Separation   how close two rockets of one run came
   python3 tools/plot/plot.py --view Aerodynamics         open on a saved view
   python3 tools/plot/plot.py -p "mach vs altitude"       plot something custom (repeatable)
 
