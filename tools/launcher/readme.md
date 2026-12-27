@@ -45,14 +45,16 @@ Fuel used: first(m_fuel) - m_fuel [kg]
 Angles are shown in degrees, but expressions work in the CSV's own units: write `deg(aoa) > 5` or `aoa > rad(5)`.
 
 `name = expression` makes a new channel (in Flight) or a new metric for every sample (in Batch), such as
-`max_q_time = at(t, dyn_pressure == peak(dyn_pressure))`. They are saved in `definitions/plots.json`.
+`max_q_time = at(t, dyn_pressure == peak(dyn_pressure))`. What you save in the page goes into
+`definitions/plots.local.json`, which git ignores.
 
 ## Adding to it
 
 | to add | change |
 | --- | --- |
 | a config key the sim now reads | one line in `definitions/config_keys.json` |
-| a view, channel, metric, event marker or column unit | `definitions/plots.json`, or in the page |
+| a view, channel or metric | in the page for yourself, `definitions/plots.json` for everyone |
+| an event marker or column unit | `definitions/plots.json` |
 | a function for plots | `FUNCTIONS` in `backend/expr.py` |
 | a server request | a handler and a line in that module's `ROUTES` |
 | a section | a `web/<name>.js` with `init(root)`, a line in `web/app.js` and `web/index.html` |
@@ -62,3 +64,6 @@ Angles are shown in degrees, but expressions work in the CSV's own units: write 
 ```sh
 cd tools/launcher && ../../build/launcher-venv/bin/python -m unittest discover -s tests -t .
 ```
+
+`tests/test_pages.py` uses the pages in Firefox or Chrome with a fake sim. It is skipped until you install selenium:
+`../../build/launcher-venv/bin/python -m pip install selenium`.

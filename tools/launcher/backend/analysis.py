@@ -12,12 +12,13 @@ import numpy as np
 from ruamel.yaml import YAML
 from ruamel.yaml.error import YAMLError
 
-from . import csvdata, runs, setups
+from . import csvdata, layout, runs, setups
 from .dataset import SEPARATION, Dataset, Definitions, Pair
 from .expr import FUNCTIONS, NAME, ExprError, compile_expr, names_in, parse_item, parse_spec
 from .layout import DATA, DEFINITIONS, ApiError, read_json, run_dir, write_json
 
 PLOTS = DEFINITIONS / "plots.json"
+SECTIONS = ("views", "channels", "metrics")  # what the page can save
 EARTH_RADIUS = 6378137.0
 SAME_RUN_S = 60          # files in data/ written further apart than this may be from different runs
 MAX_APPROACHES = 200
@@ -60,13 +61,21 @@ _save_lock = Lock()
 
 
 def definitions():
-    """plots.json, read again when it changes."""
+    """plots.json with the user's own entries over it, read again when one of them changes."""
     def load():
-        config = read_json(PLOTS)
-        if not isinstance(config, dict):
-            raise ApiError(f"can't read {PLOTS}, check its JSON", 500)
-        return Definitions(config)
-    return _definitions.get(PLOTS, modified(PLOTS), load)
+        config, own = read_plots(PLOTS), read_plots(layout.OWN_PLOTS)
+        merged = {s: {k: v for k, v in {**config.get(s, {}), **own.get(s, {})}.items() if v is not None} for s in SECTIONS}
+        return Definitions({**config, **merged})
+    return _definitions.get(PLOTS, (modified(PLOTS), modified(layout.OWN_PLOTS)), load)
+
+
+def read_plots(path):
+    if not path.exists():
+        return {}
+    config = read_json(path)
+    if not isinstance(config, dict):
+        raise ApiError(f"can't read {path}, check its JSON", 500)
+    return config
 
 
 def get_plots(request):
@@ -102,18 +111,20 @@ def check_loops(channels, name, above=()):
 
 def post_plots(request):
     section, name, value = (request.body.get(k) for k in ("section", "name", "value"))
-    if section not in ("views", "channels", "metrics") or not isinstance(name, str) or not name.strip():
+    if section not in SECTIONS or not isinstance(name, str) or not name.strip():
         raise ApiError("needs a section (views, channels or metrics) and a name")
     name = name.strip()
     with _save_lock:
-        defs = definitions()
-        config = {**defs.config, section: dict(defs.config.get(section, {}))}
-        if value is None:
-            config[section].pop(name, None)
+        if value is not None:
+            check_entry(definitions(), section, name, value)
+        shared, own = read_plots(PLOTS).get(section, {}), read_plots(layout.OWN_PLOTS)
+        entries = own.setdefault(section, {})
+        if shared.get(name) == value:
+            entries.pop(name, None)  # the same as in plots.json, or gone from both
         else:
-            check_entry(defs, section, name, value)
-            config[section][name] = value
-        write_json(PLOTS, config)
+            entries[name] = value    # null hides an entry of plots.json
+        layout.OWN_PLOTS.parent.mkdir(parents=True, exist_ok=True)
+        write_json(layout.OWN_PLOTS, own)
     return get_plots(request)
 
 

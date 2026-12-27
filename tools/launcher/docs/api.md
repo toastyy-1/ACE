@@ -10,6 +10,7 @@ reads what they write.
 | --- | --- |
 | `definitions/config_keys.json` | every config key the forms know. A new key in the sim needs one line here |
 | `definitions/plots.json` | views, derived channels, metrics, event markers, column units |
+| `definitions/plots.local.json` | what the user saved in the page, goes over `plots.json`. `null` hides an entry of it. Not in git |
 | `backend/layout.py` | folders, names, `ApiError` |
 | `backend/server.py` | http, collects the `ROUTES` of the other modules |
 | `backend/setups.py` | reads, checks, writes and copies setups |
@@ -160,7 +161,7 @@ default. Expressions use CSV columns, derived channels, numbers from the rocket'
 
 | request | answer |
 | --- | --- |
-| `GET /api/plots` | `plots.json` plus `functions: {name: help}` |
+| `GET /api/plots` | `plots.json` with `plots.local.json` over it, plus `functions: {name: help}` |
 | `POST /api/plots` `{section: "views"\|"channels"\|"metrics", name, value}` | saves an entry, `null` removes it. Answers like `GET` |
 | `GET /api/sources` | `{runs: [{id, kind, label, setup, state, started, rockets, samples}], files: [{name, modified, size}]}`, only what has data |
 | `POST /api/channels` `{source}` | `[{name, group, unit, help, derived, constant}]`, `constant` is the value if it never changes, else null |

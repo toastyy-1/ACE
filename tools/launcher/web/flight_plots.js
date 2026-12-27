@@ -173,7 +173,7 @@ export function flightView(shared) {
   }
 
   async function deleteView() {
-    if (!confirm(`Delete the view "${state.view}" from plots.json?`) || !await shared.save("views", state.view, null)) return;
+    if (!confirm(`Delete the view "${state.view}"?`) || !await shared.save("views", state.view, null)) return;
     forget(state.view);
     openView(null);
   }
@@ -487,7 +487,7 @@ export function flightView(shared) {
   const setX = name => editActive(spec => { spec.x = parseItem(spec.x.expr === name ? "t" : name); });
 
   async function deleteChannel(name) {
-    if (confirm(`Delete the channel "${name}" from plots.json?`) && await shared.save("channels", name, null)) refresh();
+    if (confirm(`Delete the channel "${name}"?`) && await shared.save("channels", name, null)) refresh();
   }
 
   // ---- toolbar ----

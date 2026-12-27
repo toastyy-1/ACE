@@ -9,6 +9,7 @@ TOOL = Path(__file__).resolve().parents[1]
 ROOT = Path(os.environ.get("ACE_ROOT", TOOL.parents[1])).resolve()  # ACE_ROOT lets tests use a scratch copy
 WEB = TOOL / "web"
 DEFINITIONS = TOOL / "definitions"
+OWN_PLOTS = ROOT / "tools/launcher/definitions/plots.local.json"  # what the user saved in the page, not in git
 CONFIG = ROOT / "config"
 BUILD = ROOT / "build"
 DATA = ROOT / "data"        # CSVs of runs started with `make run`

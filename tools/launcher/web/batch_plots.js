@@ -118,7 +118,7 @@ export function batchView(shared) {
   }
 
   async function dropMetric(name) {
-    if (confirm(`Remove the result "${name}" from plots.json?`) && await shared.save("metrics", name, null)) await load();
+    if (confirm(`Remove the result "${name}"?`) && await shared.save("metrics", name, null)) await load();
   }
 
   // histogram

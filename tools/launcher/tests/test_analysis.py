@@ -74,7 +74,8 @@ def write_batch(name, kind, samples, variations=()):
 class WithData(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        for module, name, path in ((analysis, "PLOTS", RUNS.parent / "plots.json"), (analysis, "DATA", RUNS.parent), (layout, "RUNS", RUNS)):
+        for module, name, path in ((analysis, "PLOTS", RUNS.parent / "plots.json"), (analysis, "DATA", RUNS.parent), (layout, "RUNS", RUNS),
+                                   (layout, "OWN_PLOTS", RUNS.parent / "own" / "plots.local.json")):
             cls.enterClassContext(mock.patch.object(module, name, path))
         cls.enterClassContext(mock.patch.object(analysis.setups, "parameters", return_value=[{"path": MASS, "label": "Mass", "unit": "kg"}], create=True))
         cls.addClassCleanup(shutil.rmtree, RUNS, True)
@@ -87,6 +88,7 @@ class WithData(unittest.TestCase):
 
     def setUp(self):
         analysis.PLOTS.write_text(json.dumps(PLOTS))
+        layout.OWN_PLOTS.unlink(missing_ok=True)
         analysis._definitions.values.clear()
 
 
@@ -172,10 +174,17 @@ class Saving(WithData):
 
     def test_saves_and_removes(self):
         self.assertIn("peak", self.save("metrics", " Low ", {"expr": "lowest(height)", "help": "x"})["functions"])
-        self.assertIn("Low", json.loads(analysis.PLOTS.read_text())["metrics"])
+        self.assertIn("Low", json.loads(layout.OWN_PLOTS.read_text())["metrics"])
         self.assertNotIn("Low", self.save("metrics", "Low", None)["metrics"])
         self.assertEqual(self.save("views", "Two", ["a", "b"])["views"]["Two"], ["a", "b"])
         self.assertEqual(self.save("channels", "c", "twice + 1")["channels"]["c"], "twice + 1")
+        self.assertEqual(json.loads(analysis.PLOTS.read_text()), PLOTS)  # it is in git
+
+    def test_own_entries_go_over_shared_ones(self):
+        self.assertNotIn("twice", self.save("channels", "twice", None)["channels"])
+        self.assertEqual(self.save("channels", "twice", "3*height")["channels"]["twice"], "3*height")
+        self.assertEqual(self.save("channels", "twice", PLOTS["channels"]["twice"])["channels"]["twice"], PLOTS["channels"]["twice"])
+        self.assertEqual(json.loads(layout.OWN_PLOTS.read_text()), {"channels": {}})
 
     def test_refuses(self):
         for section, name, value in (("channels", "norm", "1"), ("channels", "sep", "1"), ("channels", "height", "1"), ("channels", "a b", "1"),
@@ -183,7 +192,7 @@ class Saving(WithData):
                                      ("events", "e", "1"), ("metrics", "", "1"), ("metrics", "m", {"help": "x"})):
             with self.subTest(section=section, name=name, value=value), self.assertRaises(ApiError):
                 self.save(section, name, value)
-        self.assertEqual(json.loads(analysis.PLOTS.read_text()), PLOTS)
+        self.assertFalse(layout.OWN_PLOTS.exists())
 
 
 class Separation(WithData):
