@@ -62,6 +62,7 @@ void Rocket::update_flight_controller(double current_time) {
         fc_veh->q_origin_eci          = start_state.origin_q_eci;
         fc_veh->r_target_ecef         = start_state.target_r_ecef;
         fc_veh->time_step             = consts::TIME_STEP;
+        name.copy(fc_veh->name, FC_MAX_NAME - 1);
         target_vehicle.copy(fc_veh->target_vehicle, FC_MAX_NAME - 1);
 
         fc = fc_sim_connector::State(fc_api.init(fc_veh.get()), {fc_api.free});

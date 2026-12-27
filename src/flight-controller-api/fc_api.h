@@ -107,6 +107,7 @@ typedef struct fc_vehicle {
 
     double time_step;               /* sim step, also the fc_update period (s) */
 
+    char name[FC_MAX_NAME];           /* this rocket's name */
     char target_vehicle[FC_MAX_NAME]; /* target rocket */
 } fc_vehicle;
 
