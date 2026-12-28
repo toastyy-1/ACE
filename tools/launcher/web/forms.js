@@ -1,6 +1,8 @@
 // builds inputs from definitions/config_keys.json
 
 import { h, getPath, setPath } from "./ui.js";
+import { columnsButton } from "./columns.js";
+import { resultsButton } from "./results.js";
 
 let nextId = 0;
 const text = v => v === undefined || v === null ? "" : String(v);
@@ -39,7 +41,7 @@ const select = (options, value) => {
 /**
  * One labelled input for a key.
  *   target: object the value lives in, key.key is the path inside it
- *   options: {onChange(key), choices: list for controller, curve and vehicle keys, readonly}
+ *   options: {onChange(key), choices: list for controller, curve and vehicle keys, options of columnsButton and resultsButton, readonly}
  * An empty box removes the key, so the sim uses its default, which shows as the placeholder.
  */
 export function field(key, target, options = {}) {
@@ -56,12 +58,15 @@ export function field(key, target, options = {}) {
   } else if (["controller", "curve", "vehicle"].includes(key.type)) {
     input = select([{ value: "", label: key.required ? "choose…" : "none" }, ...(options.choices ?? [])], text(value));
     read = () => input.value || undefined;
+  } else if (key.type === "columns" || key.type === "results") {
+    input = (key.type === "columns" ? columnsButton : resultsButton)(value, options.choices);
+    read = () => input.names;
   } else if (key.type === "vector") {
     const parts = Array.from({ length: key.size }, (_, i) => h("input", {
       value: text(value?.[i]), placeholder: key.default ? String(key.default[i]) : key.parts?.[i] ?? "", inputMode: "decimal", autocomplete: "off",
       ariaLabel: `${key.label} ${key.parts?.[i] ?? i + 1}`, title: key.parts?.[i] ?? "" }));
     parts[0].id = id;
-    input = h("span", { className: "vector" }, parts);
+    input = h("span", { className: `vector of${key.size}` }, parts);
     read = () => { const v = parts.map(p => readNumber(p)); return v.every(x => x === undefined) ? undefined : v.map(x => x ?? NaN); };
   } else if (key.input === "datetime" && !problemWith(key, value)) {
     input = h("input", { type: "datetime-local", step: 1, value: value ?? key.default });
@@ -74,7 +79,7 @@ export function field(key, target, options = {}) {
   if (!input.id && key.type !== "vector") input.id = id;
 
   const label = h("label", { htmlFor: id, title: key.help ?? "" }, key.label);
-  const el = h("div", { className: `key${key.type === "vector" || key.wide ? " wide" : ""}`, title: key.help ?? "" }, label, input, h("span", { className: "unit" }, key.unit ?? ""));
+  const el = h("div", { className: `key${key.type === "vector" ? " stacked" : ""}`, title: key.help ?? "" }, label, input, key.unit ? h("span", { className: "unit" }, key.unit) : null);
   const boxes = input.matches("span") ? [...input.children] : [input];
 
   const show = () => {
@@ -83,7 +88,7 @@ export function field(key, target, options = {}) {
     for (const b of boxes) b.setAttribute("aria-invalid", problem !== "");
     el.title = problem ? `${key.label} ${problem}` : key.help ?? "";
   };
-  input.addEventListener(["bool", "choice", "controller", "curve", "vehicle"].includes(key.type) ? "change" : "input", () => {
+  input.addEventListener(["bool", "choice", "controller", "curve", "vehicle", "columns", "results"].includes(key.type) ? "change" : "input", () => {
     setPath(target, key.key, read());
     show();
     options.onChange?.(key);
@@ -96,6 +101,6 @@ export function field(key, target, options = {}) {
 /** True if a key or group applies. facts is what `when` compares with, like {start: "orbit", shape: "cone"}. */
 export const applies = (item, facts = {}) => Object.entries(item.when ?? {}).every(([k, want]) => [want].flat().includes(facts[k]));
 
-/** A grid of fields for the keys that apply. */
+/** A list of fields for the keys that apply. */
 export const form = (keys, target, options = {}) =>
   h("div", { className: "form" }, keys.filter(k => applies(k, options.facts)).map(k => field(k, target, { ...options, choices: options.choices?.[k.type] })));

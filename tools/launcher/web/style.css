@@ -60,25 +60,41 @@ th { font-weight: 600; color: var(--text-2); }
 td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 details > summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
 dialog { background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: 3px; max-width: 760px; }
+.columnsdialog { width: 760px; }
+.resultsdialog { width: 320px; }
+.resultsdialog .list { max-height: 60vh; overflow: auto; margin-bottom: 10px; }
+.resultsdialog label { display: block; padding: 3px 0; }
+.columnsdialog h2 { margin: 0; }
+.columnsdialog fieldset { border: 1px solid var(--line); margin: 0; }
+.columnsdialog .uses { margin: 10px 0; }
+.columnsdialog label { display: inline-block; margin-right: 12px; }
+.columnsdialog .checks { max-height: 46vh; margin-bottom: 10px; }
 
 .subtabs { gap: 4px; }
 .subtabs a { padding: 4px 12px; border: 1px solid var(--line); border-radius: 3px; background: var(--surface); color: inherit; text-decoration: none; }
 .subtabs a[aria-current] { border-color: var(--accent); font-weight: 600; }
 
 /* forms built from config_keys.json */
-.form { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 6px 20px; margin-bottom: 8px; }
-.key { display: grid; grid-template-columns: 130px 1fr 42px; gap: 8px; align-items: center; }
-.key.wide { grid-column: span 2; }
-.key > label { overflow-wrap: anywhere; }
-.key > .unit { color: var(--text-2); font-size: 12px; white-space: nowrap; }
+.form { display: grid; gap: 5px; }
+.key { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 4px 8px; align-items: center; min-height: 28px; }
+.key > label { overflow-wrap: anywhere; line-height: 1.25; }
+.key:not(.set) > label { color: var(--text-2); }
 .key > input:not([type=checkbox]), .key > select { width: 100%; min-width: 0; }
-.key > input[type=checkbox] { justify-self: start; }
-.key .vector { display: flex; gap: 4px; }
+.key > :is(input[type=checkbox], button) { justify-self: start; }
+/* the unit sits inside the right end of the box */
+.unit { grid-area: 1 / 2; justify-self: end; padding-right: 9px; color: var(--text-2); font-size: 12px; white-space: nowrap; pointer-events: none; }
+input:has(+ .unit) { grid-area: 1 / 2; padding-right: 50px; }
+/* several numbers: the boxes get their own line */
+.key.stacked { grid-template-columns: auto 1fr; }
+.key.stacked > .unit { justify-self: start; }
+.key .vector { grid-area: 2 / 1 / auto / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+.key .vector.of4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .key .vector input { width: 100%; min-width: 0; }
-.key.set > label { font-weight: 600; }
+/* titles of the groups in a form */
+.group + .group { border-top: 1px solid var(--grid); margin-top: 12px; padding-top: 10px; }
+.group > :is(h3, summary) { margin: 0 0 6px; padding: 0; }
 
 .over { position: absolute; inset: 0; pointer-events: none; }
 .plot { position: relative; cursor: crosshair; touch-action: none; }
 .unzoom { position: absolute; z-index: 1; top: 24px; right: 20px; padding: 1px 7px; font-size: 12px; }
 .plot canvas { display: block; width: 100%; height: 100%; }
-@media (max-width: 700px) { .key.wide { grid-column: auto; } }

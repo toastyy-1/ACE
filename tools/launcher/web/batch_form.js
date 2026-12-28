@@ -3,7 +3,8 @@
 import { h, api, attempt, debounce, getPath, number } from "./ui.js";
 import { store, subscribe } from "./store.js";
 import { form, problemWith } from "./forms.js";
-import { start, shortLabel, sampleValue } from "./run_view.js";
+import { start, shortLabel, sampleValue, sizeText } from "./run_view.js";
+import { bytesPerMinute, BATCH_BYTES } from "./columns.js";
 
 const KINDS = {
   monte_carlo: ["Monte Carlo", "Everything varies at random at once"],
@@ -25,6 +26,8 @@ const settings = () => {
     ...definition.kind === "monte_carlo" ? monteCarlo : [],
     { key: "max_time", label: "Stop at", type: "number", unit: "s", above: 0, required: !(max_time > 0), help: "Sim time to stop at. Empty uses the setup's", ...max_time > 0 ? { default: max_time } : {} },
     { key: "export_interval", label: "Export every", type: "number", unit: "s", min: 0, required: true, help: "Sim time between rows. Larger keeps the files small" },
+    { key: "results_only", label: "Keep only results", type: "bool", help: "Deletes the data of every flight once its results are read" },
+    definition.results_only ? { key: "results", label: "Results", type: "results" } : { key: "export_columns", label: "Columns", type: "columns" },
     { key: "workers", label: "Runs at once", type: "integer", min: 1, required: true, help: `This computer has ${cpus} processor cores` },
   ];
 };
@@ -33,6 +36,7 @@ let definition, cpus = 1, parameters = [], saved = [], selected = "";
 let ui, loaded = "", preview = null, previewNumber = 0, visible = false;
 
 const blank = () => ({ name: "", kind: "monte_carlo", samples: 100, seed: 1, sampling: "latin_hypercube", vary_imu_seed: true, export_interval: 1, workers: Math.max(1, cpus - 1), variations: [] });
+const rockets = () => store.config.rocket?.rockets ?? [];
 const setupUrl = what => `/api/setups/${encodeURIComponent(store.setup.name)}/${what}`;
 const parameter = path => parameters.find(p => p.path === path);
 /** The value in the open config, with its unsaved edits. */
@@ -55,8 +59,8 @@ function cleanVariation(v, kind) {
 
 /** The definition as the server wants it, without fields of other kinds. */
 function cleaned() {
-  const { samples, seed, sampling, vary_imu_seed, variations, ...rest } = definition;
-  return { ...rest, max_time: rest.max_time ?? store.config.sim?.max_time, ...rest.kind === "monte_carlo" ? { samples, seed, sampling, vary_imu_seed } : {}, variations: variations.map(v => cleanVariation(v, rest.kind)) };
+  const { samples, seed, sampling, vary_imu_seed, results_only, results, variations, ...rest } = definition;
+  return { ...rest, max_time: rest.max_time ?? store.config.sim?.max_time, ...rest.kind === "monte_carlo" ? { samples, seed, sampling, vary_imu_seed } : {}, ...results_only ? { results_only, results } : {}, variations: variations.map(v => cleanVariation(v, rest.kind)) };
 }
 
 const finite = Number.isFinite;
@@ -113,7 +117,7 @@ function drawVariations() {
       h("td", { className: "num" }), ...cells(v), h("td"),
       h("td", {}, h("button", { onclick: () => { variations.splice(variations.indexOf(v), 1); drawVariations(); drawPicker(); edited(); } }, "Remove")));
   })));
-  ui.variations.hidden = !variations.length;
+  ui.varied.hidden = !variations.length;
   drawRanges();
 }
 
@@ -170,7 +174,16 @@ const drawAdd = () => { ui.add.disabled = !ui.picker.selectedOptions.length; };
 /* ---------- settings, saved definitions, preview ---------- */
 
 function drawSettings() {
-  ui.settings.replaceChildren(form(settings(), definition, { onChange: edited }));
+  const onChange = key => {
+    if (key.key === "results_only") {
+      drawSettings();
+      ui.settings.querySelector("[data-key=results_only] input").focus();
+    }
+    edited();
+  };
+  const fields = form(settings(), definition, { onChange, choices: { columns: { rockets, inherit: true }, results: { alone: () => rockets().length < 2 } } });
+  settings().forEach((k, i) => { fields.children[i].dataset.key = k.key; });
+  ui.settings.replaceChildren(fields);
 }
 
 function drawKind() {
@@ -248,6 +261,8 @@ function drawPreview() {
   const unsaved = store.dirty && !store.setup.readonly, count = preview?.count ?? 0;
   ui.start.textContent = `${unsaved ? "Save and start" : "Start"}${count ? ` ${count} runs` : ""}`;
   ui.problems.replaceChildren(...problems.map(t => h("li", { className: "bad" }, t)), ...(preview?.warnings ?? []).map(t => h("li", { className: "warn" }, t)));
+  const size = count * bytesPerMinute(rockets(), { interval: definition.export_interval, names: definition.export_columns, step: store.config.sim?.time_step, bytes: BATCH_BYTES });
+  if (count && !problems.length && !definition.results_only) ui.problems.append(h("li", { className: "dim" }, `${sizeText(size)} per minute of flight`));
   ui.count.textContent = count > (preview?.samples.length ?? 0) ? `${preview.samples.length} of ${count}` : "";
   ui.preview.hidden = isEmpty();
   ui.samples.classList.toggle("dim", !preview || unsaved); // it is made from the saved setup
@@ -315,10 +330,11 @@ export function init(root) {
     h("div", {},
       h("div", { className: "panel row" }, h("label", {}, "Definition ", ui.saved), ui.save, ui.saveAs, ui.remove,
         button("New", () => { selected = ""; use({}); })),
-      h("div", { className: "panel" }, ui.kinds, ui.settings),
-      h("div", { className: "panel" }, h("h2", {}, "Parameters"),
-        h("div", { className: "row picker" }, ui.search, ui.add, ui.typical), ui.picker,
-        h("div", { className: "scroll" }, ui.variations)),
+      h("div", { className: "setup" },
+        h("div", { className: "panel" }, ui.kinds, ui.settings),
+        h("div", { className: "panel parameters" }, h("h2", {}, "Parameters"),
+          h("div", { className: "row picker" }, ui.search, ui.add, ui.typical), ui.picker)),
+      ui.varied = h("div", { className: "panel scroll" }, ui.variations),
       ui.preview = h("div", { className: "panel" }, h("div", { className: "row" }, h("h2", {}, "Samples"), ui.count), h("div", { className: "scroll samples" }, ui.samples))),
     h("div", { className: "panel runbox" }, h("h2", {}, "Run"),
       h("label", { className: "line" }, h("span", {}, "Label"), ui.label), h("div", { className: "row" }, ui.start), ui.problems)));

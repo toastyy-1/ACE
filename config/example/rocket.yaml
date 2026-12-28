@@ -5,6 +5,7 @@ rockets:
   - name: rocket_1
     track_data: false # if true, writes this rocket's flight data to data/<name>.csv
     export_interval: 1.0 # sim seconds between exported rows (0 = every step)
+    # export_columns: [t, altitude, mach, r, v] # only export these, leave out for every column
 
     origin_lat: 48.209
     origin_lon: -101.406

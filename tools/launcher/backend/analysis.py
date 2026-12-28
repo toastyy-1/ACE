@@ -2,6 +2,7 @@
 
 import csv
 import io
+import json
 import re
 from collections import OrderedDict
 from functools import cached_property
@@ -12,10 +13,10 @@ import numpy as np
 from ruamel.yaml import YAML
 from ruamel.yaml.error import YAMLError
 
-from . import csvdata, layout, runs, setups
+from . import columns, csvdata, layout, runs, setups
 from .dataset import SEPARATION, Dataset, Definitions, Pair
 from .expr import FUNCTIONS, NAME, ExprError, compile_expr, names_in, parse_item, parse_spec
-from .layout import DATA, DEFINITIONS, ApiError, read_json, run_dir, write_json
+from .layout import DATA, DEFINITIONS, ApiError, read_json, run_dir, write_json, write_text
 
 PLOTS = DEFINITIONS / "plots.json"
 SECTIONS = ("views", "channels", "metrics")  # what the page can save
@@ -23,6 +24,8 @@ EARTH_RADIUS = 6378137.0
 SAME_RUN_S = 60          # files in data/ written further apart than this may be from different runs
 MAX_APPROACHES = 200
 MAX_BINS = 50
+LANDING = "Landing dispersion"  # a result like the metrics, but made of several values
+LANDING_VALUES = ["last(lat_deg)", "last(lon_deg)", "first(lat_deg)", "first(lon_deg)", "target_lat", "target_lon", "last(on_ground)"]
 
 
 class Recent:
@@ -82,6 +85,28 @@ def get_plots(request):
     return {**definitions().config, "functions": {name: f[3] for name, f in FUNCTIONS.items()}}
 
 
+def get_columns(request):
+    """What the sim can export, and which of it every view and the batch results need."""
+    defs = definitions()
+
+    def need(texts):
+        found = {"t"}.union(*map(defs.needs, texts))
+        return [c for entry in columns.catalog() if found.intersection(entry["columns"]) for c in entry["columns"]]  # whole vectors
+
+    uses = {}
+    for name, specs in defs.views.items():
+        try:
+            parsed = [parse_spec(spec) for spec in specs]
+        except ExprError:
+            continue
+        uses[name] = need(item.expr for spec in parsed for item in (*spec.ys, spec.x))
+    uses["Event markers"] = need(defs.events.values())
+    uses["Batch results"] = need([*(m["expr"] for m in defs.metrics.values()), "lat_deg + lon_deg + on_ground"])  # and the landing dispersion
+    results = [{"name": name, "help": m.get("help", ""), "paired": defs.uses_pairs(m["expr"])} for name, m in defs.metrics.items()]
+    results.append({"name": LANDING, "help": "First and last position of every sample", "paired": False})
+    return {"columns": columns.catalog(), "uses": [{"name": name, "columns": found} for name, found in uses.items()], "results": results}
+
+
 def check_entry(defs, section, name, value):
     """Raises ApiError if an entry can't go into plots.json."""
     if section == "views":
@@ -93,10 +118,10 @@ def check_entry(defs, section, name, value):
         raise ApiError("the expression is missing")
     compile_expr(parse_item(expr).expr)
     if section == "channels":
-        columns = {n for group in defs.config.get("columns", {}).values() for names in group for n in names.split()}
+        taken = {n for group in defs.config.get("columns", {}).values() for names in group for n in names.split()}
         if not NAME.fullmatch(name):
             raise ApiError(f'"{name}" can\'t be a channel name, use letters, digits and _')
-        if name in FUNCTIONS or name in SEPARATION or name in columns or name == "pi":
+        if name in FUNCTIONS or name in SEPARATION or name in taken or name == "pi":
             raise ApiError(f'"{name}" is already a column or function, pick another name')
         check_loops({**defs.channels, name: expr}, name)
 
@@ -291,16 +316,17 @@ def post_channels(request):
 def get_sources(request):
     found = []
     for record in runs.list_runs():
-        folder, names, samples = run_dir(record["id"]), record.get("rockets") or [], None
+        folder, names, samples, kept = run_dir(record["id"]), record.get("rockets") or [], None, None
         if record["kind"] == "batch":
-            samples = [sample["id"] for sample in load_batch(record["id"]).done]
+            batch = load_batch(record["id"])
+            samples, kept = [sample["id"] for sample in batch.done], batch.kept
             if not samples:
                 continue
             folder = folder / samples[0]
-        rockets = [name for name in names if csvdata.has_data(folder / "data" / f"{name}.csv")]
+        rockets = [name for name in names if kept or csvdata.has_data(folder / "data" / f"{name}.csv")]
         if rockets:
             found.append({**{k: record.get(k) for k in ("id", "kind", "label", "setup", "state", "started")},
-                          "rockets": rockets, "samples": samples})
+                          "rockets": rockets, "samples": samples, "flights": not kept})
     files = [{"name": f.stem, "modified": f.stat().st_mtime, "size": f.stat().st_size} for f in DATA.glob("*.csv") if csvdata.has_data(f)]
     return {"runs": found, "files": sorted(files, key=lambda f: -f["modified"])}
 
@@ -520,6 +546,7 @@ class Batch:
     def __init__(self, batch_id, record, data):
         self.id, self.setup, self.folder = batch_id, record["setup"], run_dir(batch_id)
         self.definition = data.get("definition") or {}
+        self.kept = data.get("kept")  # {"metrics", "landing"} if only these results are there, not the flights
         self.alone = len(record.get("rockets") or []) == 1
         self.over = [s for s in data.get("samples") or [] if s.get("state") not in runs.ACTIVE_STATES]
         self.done = [s for s in self.over if s["state"] == "done"]
@@ -541,16 +568,22 @@ class Batch:
     def file(self, sample, rocket):
         return csv_path(self.folder / sample["id"] / "data", rocket)
 
-    def open(self, sample, rocket, defs, paired=False):
-        """Returns the Dataset of a finished sample, or its Pair with the rocket it hit, else the one that came closest."""
-        d = Dataset(rocket, read_table(self.file(sample, rocket), rocket, True), defs, lambda: self.constants(sample, rocket))
+    def open(self, sample, rocket, defs, paired=False, flights=None):
+        """Returns the Dataset of a finished sample, or its Pair with the rocket it hit, else the one that came closest.
+
+        flights are the Datasets of all its rockets, if they are open already.
+        """
+        d = flights[rocket] if flights else self.dataset(sample, rocket, defs, read_table(self.file(sample, rocket), rocket, True))
         if not paired:
             return d
-        others = [name for name in csvdata.list_rockets(self.file(sample, rocket).parent) if name != rocket]
-        pairs = [Pair(d, self.open(sample, other, defs), find_hit(self.folder / sample["id"], self.setup, rocket, other)) for other in others]
+        others = [name for name in flights or csvdata.list_rockets(self.file(sample, rocket).parent) if name != rocket]
+        pairs = [Pair(d, self.open(sample, other, defs, False, flights), find_hit(self.folder / sample["id"], self.setup, rocket, other)) for other in others]
         if not pairs:
             raise ExprError("Needs a setup with two or more rockets.")
         return min(pairs, key=lambda p: (p.impact is None, p.own["sep"].min()))
+
+    def dataset(self, sample, rocket, defs, table):
+        return Dataset(rocket, table, defs, lambda: self.constants(sample, rocket))
 
     @cached_property
     def parameters(self):
@@ -594,28 +627,70 @@ def sample_values(batch, rocket, texts):
         if len(_values) > 20000:
             _values.clear()
         for row, sample in enumerate(batch.done):
-            path = batch.file(sample, rocket)
-            stamp = modified(path)
+            path, kept = batch.file(sample, rocket), batch.folder / sample["id"] / RESULTS
+            stamp = batch.kept and modified(kept) or modified(path)
             time, known = _values.get((path, defs.basis), (None, {}))
             if time != stamp:
-                known = {}
+                known = read_results(kept, rocket) if batch.kept else {}
                 _values[path, defs.basis] = stamp, known
-            missing = [text for text in texts if text not in known]
-            for paired in (False, True):
-                if wanted := [text for text in missing if defs.uses_pairs(text) == paired]:
-                    known.update(compute(batch, sample, rocket, defs, wanted, paired))
+            known.update(compute(batch, sample, rocket, defs, [text for text in texts if text not in known]))
             for column, text in enumerate(texts):
                 values[row, column], unit = known[text]
                 units[column] = units[column] or unit
     return values, units
 
 
-def compute(batch, sample, rocket, defs, texts, paired):
-    try:
-        d = batch.open(sample, rocket, defs, paired)
-    except ApiError:
-        return {text: (np.nan, defs.display(parse_item(text).unit or "")[0]) for text in texts}
-    return {text: last_value(d, text) for text in texts}
+def compute(batch, sample, rocket, defs, texts, flights=None):
+    """{expression: (its last value, unit)} for one finished sample."""
+    found = {}
+    for paired in (False, True):
+        wanted = [text for text in texts if defs.uses_pairs(text) == paired]
+        if not wanted:
+            continue
+        try:
+            d = batch.open(sample, rocket, defs, paired, flights)
+        except ApiError:
+            found |= {text: (np.nan, defs.display(parse_item(text).unit or "")[0]) for text in wanted}
+        else:
+            found |= {text: last_value(d, text) for text in wanted}
+    return found
+
+
+# ---- results without the flights ----
+
+RESULTS = "results.json"  # in a sample's folder: {rocket: {expression: [value, unit]}}
+
+
+def choose_results(defs, names, alone):
+    """What a batch keeps when it deletes its flights: {"metrics": {name: metric}, "landing": bool}. names is None for everything."""
+    metrics = {name: m for name, m in defs.metrics.items() if (names is None or name in names) and not (alone and defs.uses_pairs(m["expr"]))}
+    return {"metrics": metrics, "landing": names is None or LANDING in names}
+
+
+def result_texts(kept):
+    """The expressions behind chosen results."""
+    return [*dict.fromkeys(m["expr"] for m in kept["metrics"].values()), *(LANDING_VALUES if kept["landing"] else ())]
+
+
+def keep_results(batch, sample, defs, texts, rockets):
+    """Computes the results of a finished sample, saves them and deletes its CSVs. Raises an error before it deletes any."""
+    folder, flights = batch.folder / sample["id"], {}
+    files = {rocket: csv_path(folder / "data", rocket) for rocket in rockets}
+    for rocket, path in files.items():
+        table = csvdata.read_once(path)
+        if table is None or not table.rows:
+            raise ApiError(f"{path.name} is empty or incomplete")
+        flights[rocket] = batch.dataset(sample, rocket, defs, table)
+    found = {rocket: {text: [v if np.isfinite(v) else None, unit] for text, (v, unit) in compute(batch, sample, rocket, defs, texts, flights).items()}
+             for rocket in flights}
+    write_text(folder / RESULTS, json.dumps(found, ensure_ascii=False))
+    for path in files.values():
+        path.unlink()
+        path.with_name(path.name + csvdata.CACHE_SUFFIX).unlink(missing_ok=True)  # there if the page watched this flight
+
+
+def read_results(path, rocket):
+    return {text: (np.nan if v is None else v, unit) for text, (v, unit) in (read_json(path) or {}).get(rocket, {}).items()}
 
 
 def statistics(v):
@@ -632,17 +707,31 @@ def number_or_nan(value):
     return float(value) if type(value) in (int, float) else np.nan
 
 
+def not_exported(batch, rocket):
+    """CSV columns the sim could have written for this batch, but wasn't asked to."""
+    try:
+        names = read_table(batch.file(batch.done[0], rocket), rocket, True).names if batch.done else columns.every_column()
+    except ApiError:
+        return set()
+    return {c for c in columns.every_column().difference(names) if not columns.is_fin(c)}
+
+
 def batch_columns(batch, rocket, names=None):
     """Columns of the table with their values, one per finished sample. All of them, or only those named."""
     defs = definitions()
-    columns = [{**p, "kind": "parameter", "help": "", "data": np.array([number_or_nan(s["values"].get(p["name"])) for s in batch.done])}
-               for p in batch.parameters if names is None or p["name"] in names]
-    metrics = {name: m for name, m in defs.metrics.items() if (names is None or name in names) and not (batch.alone and defs.uses_pairs(m["expr"]))}
+    found = [{**p, "kind": "parameter", "help": "", "data": np.array([number_or_nan(s["values"].get(p["name"])) for s in batch.done])}
+             for p in batch.parameters if names is None or p["name"] in names]
+    if batch.kept:
+        metrics = {name: m for name, m in batch.kept["metrics"].items() if names is None or name in names}
+    else:
+        metrics = choose_results(defs, names, batch.alone)["metrics"]
     values, units = sample_values(batch, rocket, [m["expr"] for m in metrics.values()])
+    left_out = not_exported(batch, rocket)
     for i, (name, m) in enumerate(metrics.items()):
         plain = {"plain": True} if defs.uses_pairs(m["expr"]) else {}
-        columns.append({"name": name, "label": name, "unit": units[i], "kind": "metric", "help": m.get("help", ""), "share": bool(m.get("share")), **plain, "data": values[:, i]})
-    return columns
+        found.append({"name": name, "label": name, "unit": units[i], "kind": "metric", "help": m.get("help", ""),
+                      "missing": sorted(defs.needs(m["expr"]) & left_out), "share": bool(m.get("share")), **plain, "data": values[:, i]})
+    return found
 
 
 def one_column(request):
@@ -662,6 +751,7 @@ def make_table(batch, rocket):
         values = [c["data"][row] if row is not None else sample["values"].get(c["name"]) if c["kind"] == "parameter" else None for c in columns]
         rows.append({"sample": sample["id"], "id": f"{batch.id}/{sample['id']}", "state": sample["state"], "values": values})
     return {"columns": [{k: v for k, v in c.items() if k != "data"} for c in columns], "rows": rows,
+            "flights": not batch.kept, "landing": not batch.kept or batch.kept["landing"],
             "stats": {c["name"]: {**statistics(c["data"]), **(share_of(c["data"]) if c.get("share") else {})} for c in columns}}
 
 
@@ -879,8 +969,7 @@ def post_dispersion(request):
     about = request.body.get("about") or "target"
     if about not in ("target", "mean"):
         raise ApiError("about has to be target or mean")
-    texts = ["last(lat_deg)", "last(lon_deg)", "first(lat_deg)", "first(lon_deg)", "target_lat", "target_lon", "last(on_ground)"]
-    values, _ = sample_values(batch, rocket, texts)
+    values, _ = sample_values(batch, rocket, LANDING_VALUES)
     keep = np.isfinite(values[:, :4]).all(1)
     ids = [s["id"] for s, k in zip(batch.done, keep) if k]
     lat, lon, start_lat, start_lon, target_lat, target_lon, on_ground = values[keep].T
@@ -904,6 +993,7 @@ def post_dispersion(request):
 ROUTES = [
     ("GET", "/api/plots", get_plots),
     ("POST", "/api/plots", post_plots),
+    ("GET", "/api/columns", get_columns),
     ("GET", "/api/sources", get_sources),
     ("POST", "/api/channels", post_channels),
     ("POST", "/api/latest", post_latest),

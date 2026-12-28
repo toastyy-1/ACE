@@ -1,4 +1,4 @@
-// the Rockets section: edits config.rocket of the open setup. list on the left, form in the middle, picture on the right
+// the Rockets section: edits config.rocket of the open setup. list on the left, the rocket and its stages in the middle, picture on the right
 
 import { h, api, attempt, debounce, getPath, setPath, number } from "./ui.js";
 import { store, subscribe, changed } from "./store.js";
@@ -163,6 +163,7 @@ function choices() {
     controller: controllers,
     curve: curves.map(c => ({ value: c.file, label: curveName(c.file) })),
     vehicle: rockets().filter(r => r !== rocket() && r.name).map(r => ({ value: r.name, label: r.name })),
+    columns: { rockets: () => [rocket()] },
   };
 }
 
@@ -220,10 +221,11 @@ function groupBox(group, target, base, { facts, onEdit }) {
       ? field({ ...key, type: "choice", options: STARTS }, { _start: startOf(target) }, { ...options, onChange: () => { setStart(target, el.querySelector("select").value); onEdit(key); } })
       : field(key, target, { ...options, choices: lists[key.type] });
     el.dataset.path = `${base}.${key.key}`;
+    if (key.type === "columns") live.push(() => el.querySelector("button").show()); // the fins count too
     return el;
   }));
   const extra = present && group.keys.some(k => k.type === "curve") ? curvePanel(target) : null;
-  if (group.closed) return h("details", {}, h("summary", {}, group.group), inputs, extra);
+  if (group.closed) return h("details", { className: "group" }, h("summary", {}, group.group), inputs, extra);
 
   const title = !group.optional ? h("h3", {}, group.group) : h("h3", {}, h("label", {}, h("input", { type: "checkbox", checked: present, disabled: readonly(), onchange: toggle }), group.group));
   const box = h("div", { className: "group" }, title, inputs || null, extra);
@@ -272,7 +274,7 @@ function stageForm(s, i, count) {
     button("↓", "Burn later", () => moveStage(i, 1, 1), i === count - 1),
     button("Duplicate", `Duplicate stage ${i + 1}`, () => editStages(i + 1, 0, [structuredClone(s)])),
     button("Remove", `Remove stage ${i + 1}`, () => { if (confirm(`Remove stage ${i + 1}?`)) editStages(i, 1); }, count === 1));
-  const details = h("details", { open: open[i] ?? false }, h("summary", {}, `Stage ${i + 1} `, about),
+  const details = h("details", { open: open[i] ?? false }, h("summary", {}, `Stage ${i + 1}`, about),
     groupBoxes(store.schema.stage, s, base, () => ({ shape: s.geometry?.shape ?? "cylinder" })));
   details.ontoggle = () => { open[i] = details.open; };
   const el = h("div", { className: "panel stage" }, buttons, details);
@@ -285,14 +287,15 @@ function stageForm(s, i, count) {
 
 /** Runs fn, which builds the form again, and puts the cursor and the scroll position back. */
 function keepPlace(fn) {
-  const el = document.activeElement, path = $.edit.contains(el) && el.closest("[data-path]")?.dataset.path, top = $.edit.scrollTop;
+  const el = document.activeElement, path = $.edit.contains(el) && el.closest("[data-path]")?.dataset.path;
+  const scrollers = [$.edit, $.body, $.stages], tops = scrollers.map(s => s.scrollTop);
   const nth = path ? controls(el.closest("[data-path]")).indexOf(el) : -1, cursor = el?.selectionStart;
   fn();
   const box = [...$.edit.querySelectorAll("[data-path]")].find(q => q.dataset.path === path), next = box && controls(box)[nth];
   next?.focus({ preventScroll: true });
   if (next && typeof cursor === "number") next.setSelectionRange(cursor, cursor);
   if (!path && el?.isConnected) el.focus({ preventScroll: true });
-  $.edit.scrollTop = top;
+  scrollers.forEach((s, i) => { s.scrollTop = tops[i]; });
 }
 
 const controls = el => [...el.querySelectorAll("input, select, button, summary")];
@@ -302,13 +305,15 @@ function renderForm() {
   plots = [];
   live = [];
   const r = rocket(), stages = r?.stage ?? [];
-  if (!r) return $.edit.replaceChildren(button("Add rocket", "Add rocket", addRocket));
+  $.stages.hidden = !r;
+  if (!r) return $.body.replaceChildren(button("Add rocket", "Add rocket", addRocket));
   const name = h("h2"), rename = () => { name.textContent = r.name || "Rocket"; };
   rename();
   live.push(rename);
-  $.edit.replaceChildren(
+  $.body.replaceChildren(
     h("div", { className: "row stagehead" }, name, h("div", { className: "actions" }, $.up, $.down, $.copy, $.remove)),
-    h("div", { className: "panel" }, ...rocketForm(r).filter(Boolean)),
+    h("div", { className: "panel" }, ...rocketForm(r).filter(Boolean)));
+  $.stages.replaceChildren(
     h("div", { className: "row stagehead" }, h("h2", {}, "Stages"), button("Add stage", "Add stage", addStage)),
     ...stages.map((s, i) => stageForm(s, i, stages.length)));
 }
@@ -407,7 +412,7 @@ function choose(i, keepOpen = false) {
   if (!keepOpen) { stage = 0; open = [true]; }
   history.replaceState(null, "", `#rockets/${chosen}`);
   render();
-  if (!keepOpen) $.edit.scrollTop = 0;
+  if (!keepOpen) for (const s of [$.edit, $.body, $.stages]) s.scrollTop = 0;
   checkNow();
 }
 
@@ -421,7 +426,9 @@ export function init(root) {
   $.up = button("↑", "Move up", () => moveRocket(-1));
   $.down = button("↓", "Move down", () => moveRocket(1));
   $.remove = button("Remove", "Remove rocket", removeRocket);
-  $.edit = h("div", { className: "edit" });
+  $.body = h("div");
+  $.stages = h("div");
+  $.edit = h("div", { className: "edit" }, $.body, $.stages);
   $.picture = h("div", {});
   $.stretch = h("input", { type: "checkbox", checked: localStorage.getItem("stretch") === "1", onchange: () => { localStorage.setItem("stretch", $.stretch.checked ? "1" : "0"); renderPicture(); } });
   $.stretchrow = h("label", { className: "small" }, $.stretch, "Stretch width");
@@ -431,7 +438,7 @@ export function init(root) {
     h("aside", { className: "list" },
       h("div", { className: "row listhead" }, h("h2", {}, "Rockets"), $.add), $.list),
     $.edit,
-    h("aside", { className: "look" }, $.picture, $.stretchrow, $.problems, $.stats)));
+    h("aside", { className: "look" }, h("div", {}, $.picture, $.stretchrow, $.problems), $.stats)));
 
   subscribe(what => {
     if (what === "setup") {

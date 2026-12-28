@@ -4,7 +4,7 @@ from unittest import mock
 
 from backend import analysis, batch, layout, runs
 from backend.layout import ApiError
-from backend.server import Request
+from backend.server import Request, clean
 from tests.test_runs import TempRoot
 
 FUEL = "rocket.rockets.0.stage.0.fuel_mass"
@@ -88,6 +88,10 @@ class Samples(TempRoot):
                 (sweep({"path": FUEL, "values": []}), "list of numbers"),
                 (sweep({"path": FUEL, "values": ["1"]}), "list of numbers"),
                 (sweep({"path": FUEL, "from": 1, "to": 2, "count": 100}, {"path": DRY, "from": 1, "to": 2, "count": 100}), "too many"),
+                (monte_carlo(results_only=True, results=[]), "at least one result"),
+                (monte_carlo(results_only=True, results="Max speed"), "list of names"),
+                (monte_carlo(results_only=True, results=["Nope"]), "no result called Nope"),
+                (monte_carlo(results_only=True, results=["Closest approach"]), "two rockets"),
                 ({"kind": "other"}, "kind")):
             planned = batch.plan("good", definition)
             self.assertTrue(any(text in p for p in planned["problems"]), (text, planned["problems"]))
@@ -156,6 +160,44 @@ class Batches(TempRoot):
         self.assertEqual(analysis.post_export(Request({"id": run["id"]}, {}, {}))["files"], 3)
         self.assertEqual((folder / "csv/0001_one.csv").read_text(), "t,a\n1.0,2.0\n")
         self.assertEqual((folder / "csv/0002_one.csv").read_text(), "t,a\n1,2\n3,")
+
+    def fly_results(self, script, **changes):
+        """Flies three samples with a sim made of this shell script. Returns (the batch's folder, its table)."""
+        (self.root / "program-headless").write_text(f"#!/bin/sh\n{script}")
+        record = self.wait(batch.start("good", monte_carlo(samples=3, **changes))["id"])
+        self.assertEqual(record["state"], "done")
+        return layout.RUNS / record["id"], analysis.make_table(analysis.load_batch(record["id"]), "one")
+
+    def test_only_results_are_kept(self):
+        self.setup("good")
+        # every sample flies another height, and one never moves
+        script = ("n=${PWD##*/000}\n"
+                  "printf 't,altitude,mach,lat_deg,lon_deg,on_ground\\n0,0,0,1,2,1\\n1,%s00,0.%s,1,2,0\\n2,5,0,1.%s,2,1\\n' $n $n $n > data/one.csv\n"
+                  "echo note > data/note.txt\n")
+        _, full = self.fly_results(script)
+        for names in (None, ["Max altitude", "Max Mach"]):
+            folder, table = self.fly_results(script, results_only=True, results=names)
+            self.assertEqual((table["flights"], table["landing"]), (False, names is None))
+            shown = [c["name"] for c in table["columns"] if c["kind"] == "metric"]
+            self.assertEqual(shown, names or [c["name"] for c in full["columns"] if c["kind"] == "metric"])
+            for name in shown:
+                self.assertEqual(clean(table["stats"][name]), clean(full["stats"][name]), name)
+            self.assertEqual(table["stats"]["Max altitude"]["max"], 300)
+            self.assertEqual([f.name for f in (folder / "0001/data").iterdir()], ["note.txt"])  # not from the sim, so it stays
+            self.assertTrue((folder / "0001/results.json").exists())
+            source = next(s for s in analysis.get_sources(None)["runs"] if s["id"] == folder.name)
+            self.assertEqual((source["rockets"], source["flights"]), (["one"], False))
+        # the sim was only asked for what these two need
+        self.assertIn("export_columns: [t, altitude, mach]", self.config(folder.name, "0001", "good"))
+        self.assertNotIn("export_columns", (self.root / "config/good/rocket.yaml").read_text())
+
+    def test_a_flight_stays_if_it_can_not_be_read(self):
+        self.setup("good")
+        folder, table = self.fly_results("printf 't,altitude\\n1,7\\n' > data/one.csv\n"
+                                         "case $PWD in */0002) printf 2, >> data/one.csv;; esac\n", results_only=True, results=["Max altitude"])
+        self.assertEqual([(folder / n / "data/one.csv").exists() for n in ("0001", "0002")], [False, True])
+        self.assertEqual(table["stats"]["Max altitude"]["n"], 3)
+        self.assertIn("kept the flight data of sample 0002: one.csv is empty or incomplete", self.texts(folder.name))
 
     def test_a_failed_sample_does_not_stop_the_batch(self):
         record = self.wait(batch.start(self.setup("picky"), sweep({"path": FUEL, "values": [400, 500]}))["id"])

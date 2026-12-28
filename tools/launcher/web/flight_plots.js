@@ -34,7 +34,7 @@ export function flightView(shared) {
 
   // ---- which flights ----
 
-  const allRuns = () => shared.sources.runs;
+  const allRuns = () => shared.sources.runs.filter(r => r.flights);
   const findRun = id => allRuns().find(r => r.id === id.split("/")[0]);
   const flights = () => allRuns().filter(r => r.kind !== "batch");
   const sourcesOf = run => run.rockets.map(r => `${run.id}:${r}`);

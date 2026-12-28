@@ -1,2 +1,0 @@
-numpy
-ruamel.yaml>=0.18

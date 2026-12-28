@@ -22,6 +22,7 @@
  * @param rocket_props property struct defining geometry/characteristics of the rocket
  * @param track_data true if data is to be logged to a csv
  * @param export_interval how often that data should be logged
+ * @param export_columns columns to log, empty for all of them
  * @param start_in_orbit true if the rocket starts on the orbit instead of at the origin coordinates
  * @param orbit orbital elements the rocket would start on if the above is true
  * @param start_in_eci true if the rocket starts at eci_position/eci_velocity
@@ -36,7 +37,7 @@
  * @param imu error model of the rockets INS sensors
  */
 Rocket::Rocket(const std::string& rocket_name, double origin_latitude, double origin_longitude, double target_latitude,
-               double target_longitude, const RocketProps& rocket_props, bool track_data, double export_interval,
+               double target_longitude, const RocketProps& rocket_props, bool track_data, double export_interval, const std::vector<std::string>& export_columns,
                bool start_in_orbit, const OrbitElements& orbit, bool start_in_eci, const Vec3& eci_position, const Vec3& eci_velocity,
                const Quat& attitude, const Vec3& body_rates, bool moon_gravity, bool sun_gravity, bool drag, const Ephemeris* ephem,
                const ImuConfig& imu)
@@ -49,7 +50,7 @@ Rocket::Rocket(const std::string& rocket_name, double origin_latitude, double or
 
     if (track_data) {
         std::filesystem::create_directories("data");
-        data_export = std::make_unique<DataExport>("data/" + name + ".csv", export_interval);
+        data_export = std::make_unique<DataExport>("data/" + name + ".csv", export_interval, export_columns);
     }
 }
 
@@ -537,8 +538,8 @@ void Rocket::export_state(double t, double m, double m_fuel, bool on_ground, con
 
     int N = 0;
     for (const Stage& st : props.stages) N = std::max(N, st.fins.N);
-    for (int i = 0; i < N; i++) d.add("delta" + std::to_string(i), s.fins.delta[i]);
-    for (int i = 0; i < N; i++) d.add("delta_cmd" + std::to_string(i), fc_cmd.fin_delta[i]);
+    d.add("delta", s.fins.delta.data(), N);
+    d.add("delta_cmd", fc_cmd.fin_delta, N);
 
     d.end_row();
 }

@@ -12,16 +12,17 @@ from concurrent.futures import ThreadPoolExecutor, wait
 
 import numpy as np
 
-from . import csvdata, layout, runs, setups
+from . import analysis, columns, csvdata, layout, runs, setups
 from .layout import ApiError, check_name, read_json, run_dir, write_json, write_text
 
 KINDS = {"monte_carlo": "Monte Carlo", "sweep": "Sweep", "sensitivity": "Sensitivity study"}
 MAX_SAMPLES = 5000
 PREVIEW_ROWS = 50
 SAMPLE_LOG_LINES = 2000
-ROW_BYTES = 760        # about one row of one rocket in the .npy file, the CSV isn't kept
+VALUE_BYTES = 8        # in the .npy file, the CSV isn't kept
 LARGE_BATCH = 5e9      # bytes, more than this gets a warning
 LOG_EVERY = 10.0       # seconds between progress lines
+NAMED = 4              # results listed in a warning
 IMU_SEED = "imu.seed"
 
 # ---------------------------------------------------------------------------
@@ -162,6 +163,25 @@ def sample_count(definition, variations):
     return 1 + 2 * len(variations)
 
 
+def check_results(names):
+    """What is wrong with the results to keep. None keeps them all."""
+    if names is None:
+        return []
+    if not columns.is_list(names):
+        return ["The results have to be a list of names"]
+    if not names:
+        return ["Choose at least one result to keep"]
+    wrong = [n for n in names if n != analysis.LANDING and n not in analysis.definitions().metrics]
+    return [f"There is no result called {', '.join(wrong)}"] if wrong else []
+
+
+def kept_results(definition, config, defs):
+    """What the batch keeps of its flights, as analysis.choose_results gives it. None if it keeps the flights."""
+    if not definition.get("results_only"):
+        return None
+    return analysis.choose_results(defs, definition.get("results"), len(config["rocket"].get("rockets") or []) < 2)
+
+
 def check(definition, known):
     """What keeps a batch from starting, as texts. `known` is {path: parameter}."""
     kind = definition.get("kind")
@@ -173,6 +193,13 @@ def check(definition, known):
         problems.append("Set a stop time above 0, otherwise the samples never end")
     if not is_number(interval) or interval < 0:
         problems.append("The export interval can't be negative")
+    names = definition.get("export_columns")
+    if names is not None and not columns.is_list(names):
+        problems.append("The columns have to be a list of names")
+    elif names and (wrong := columns.unknown(names)):
+        problems.append(f"The sim has no column {', '.join(wrong)}")
+    if definition.get("results_only"):
+        problems += check_results(definition.get("results"))
     if kind == "monte_carlo":
         if not isinstance(definition.get("samples"), int) or definition["samples"] < 1:
             problems.append("Set the number of samples")
@@ -216,12 +243,25 @@ def find_warnings(definition, samples, config, known):
         bad = [reason for v in values if (reason := out_of_limits(path, v))]
         if bad:
             warnings.append(f"{name} is {bad[0]} in {len(bad)} of {len(samples)} samples")
-    rockets = config["rocket"].get("rockets") or []
+    if definition.get("results_only"):
+        return warnings
+    rockets = [r for r in config["rocket"].get("rockets") or [] if isinstance(r, dict)]
     step = max(definition.get("export_interval", 1.0), config["sim"].get("time_step") or 0.01)
-    size = definition["max_time"] / step * ROW_BYTES * len(rockets) * len(samples)
+    exported = [columns.exported(r, definition.get("export_columns")) for r in rockets]
+    size = definition["max_time"] / step * VALUE_BYTES * sum(map(len, exported)) * len(samples)
     if size > LARGE_BATCH:
-        warnings.append(f"This can write up to {size / 1e9:.0f} GB. A longer export interval makes it smaller")
+        warnings.append(f"This can write up to {size / 1e9:.0f} GB. A longer export interval or fewer columns make it smaller")
+    if empty := empty_results(rockets, exported):
+        more = f" and {len(empty) - NAMED} more" if len(empty) > NAMED else ""
+        warnings.append(f"Without the columns they need, these results stay empty: {', '.join(empty[:NAMED])}{more}")
     return warnings
+
+
+def empty_results(rockets, exported):
+    """Names of the metrics that can't be computed for some rocket, because it doesn't export a column they need."""
+    defs = analysis.definitions()
+    needs = {name: defs.needs(m["expr"]) for name, m in defs.metrics.items() if len(rockets) > 1 or not defs.uses_pairs(m["expr"])}
+    return [name for name, need in needs.items() if any(need & columns.available(r) - have for r, have in zip(rockets, exported))]
 
 
 def plan(setup, definition):
@@ -232,6 +272,8 @@ def plan(setup, definition):
     known = {p["path"]: p for p in setups.parameters(setup)}
     known.setdefault(IMU_SEED, {"path": IMU_SEED, "label": "IMU random seed", "unit": "", "value": 94058})
     problems = check(definition, known)
+    if not problems and (kept := kept_results(definition, config, analysis.definitions())) and not analysis.result_texts(kept):
+        problems.append("These results need two rockets")
     samples, warnings, columns = [], [], []
     if not problems:
         nominals = {v["path"]: known[v["path"]]["value"] for v in definition["variations"]}
@@ -244,12 +286,14 @@ def plan(setup, definition):
 # ---------------------------------------------------------------------------
 # running
 # ---------------------------------------------------------------------------
-def fixed_values(definition, config):
+def fixed_values(definition, config, export_columns):
     """What every sample has in common, on top of the setup."""
     values = {"sim.step_delay": 0, "sim.max_time": definition["max_time"]}
     for i in range(len(config["rocket"].get("rockets") or [])):
         values[f"rocket.rockets.{i}.track_data"] = True
         values[f"rocket.rockets.{i}.export_interval"] = definition.get("export_interval", 1.0)
+        if export_columns:
+            values[f"rocket.rockets.{i}.export_columns"] = export_columns
     return values
 
 
@@ -258,13 +302,17 @@ def start(setup, definition, label=""):
     planned = plan(setup, definition)
     if planned["problems"]:
         raise ApiError(". ".join(planned["problems"]))
-    fixed = fixed_values(definition, planned["config"])
+    defs, export_columns = analysis.definitions(), definition.get("export_columns")
+    kept = kept_results(definition, planned["config"], defs)
+    if kept:  # the sim only writes what they need, which saves most of the time
+        export_columns = sorted({"t"}.union(*map(defs.needs, analysis.result_texts(kept))))
+    fixed = fixed_values(definition, planned["config"], export_columns)
     run, config = runs.create("batch", setup, "headless", fixed, label or definition.get("name") or "")
     run.update(request={"setup": setup, "definition": definition})
     samples = [{"id": f"{n:04}", "values": values, "state": "queued", "exit_code": None, "message": ""}
                for n, values in enumerate(planned["samples"], 1)]
     run.update(progress={"done": 0, "total": len(samples)})
-    batch = Batch(run, definition, samples, config)
+    batch = Batch(run, definition, samples, config, kept, defs)
     batch.save()
     runs.in_background(run, batch.work)
     return dict(run.record)
@@ -273,14 +321,17 @@ def start(setup, definition, label=""):
 class Batch:
     """A batch that is running."""
 
-    def __init__(self, run, definition, samples, config):
+    def __init__(self, run, definition, samples, config, kept, defs):
         self.run, self.definition, self.samples, self.config = run, definition, samples, config
+        self.kept, self.defs = kept, defs
+        self.texts = analysis.result_texts(kept) if kept else []
+        self.reader = analysis.Batch(run.id, run.record, {"definition": definition, "kept": kept})
         self.done = 0
         self.changed = False  # batch.json is behind
 
     def save(self):
         self.changed = False
-        write_text(self.run.folder / "batch.json", json.dumps({"definition": self.definition, "samples": self.samples}, ensure_ascii=False))
+        write_text(self.run.folder / "batch.json", json.dumps({"definition": self.definition, "kept": self.kept, "samples": self.samples}, ensure_ascii=False))
 
     def count(self, *states):
         return sum(s["state"] in states for s in self.samples)
@@ -319,8 +370,17 @@ class Batch:
         self.changed = True
         runs.fly(flight, program, folder)
         if flight.record["state"] == "done":
-            self.pack(folder / "data")
+            self.store(sample, folder / "data")
         sample.update({key: flight.record[key] for key in ("state", "exit_code", "message")})
+
+    def store(self, sample, folder):
+        """Keeps the results or the whole flight. If the results can't be computed the flight stays."""
+        if self.kept:
+            try:
+                return analysis.keep_results(self.reader, sample, self.defs, self.texts, self.run.record["rockets"])
+            except Exception as e:
+                self.run.log.add("launcher", f"kept the flight data of sample {sample['id']}: {e}")
+        self.pack(folder)
 
     def pack(self, folder):
         """The .npy files hold the same numbers as the CSVs in a third of the space."""
