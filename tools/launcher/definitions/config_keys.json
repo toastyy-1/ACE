@@ -12,8 +12,8 @@
       {"key": "earth_rotation", "label": "Earth rotates", "type": "bool", "default": true},
       {"key": "moon_gravity", "label": "Moon gravity", "type": "bool", "default": true},
       {"key": "sun_gravity", "label": "Sun gravity", "type": "bool", "default": true},
-      {"key": "epoch", "wide": true, "label": "Start date (UTC)", "type": "text", "default": "2026-01-01T00:00:00", "pattern": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d", "input": "datetime"},
-      {"key": "ephemeris", "wide": true, "label": "Ephemeris file", "type": "text", "default": "config/de440s.bsp"}
+      {"key": "epoch", "label": "Start date (UTC)", "type": "text", "default": "2026-01-01T00:00:00", "pattern": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d", "input": "datetime"},
+      {"key": "ephemeris", "label": "Ephemeris file", "type": "text", "default": "config/de440s.bsp"}
     ]},
     {"group": "Planet constants", "closed": true, "keys": [
       {"key": "earth_gm", "label": "Earth GM", "type": "number", "unit": "m³/s²", "above": 0, "placeholder": "built in"},

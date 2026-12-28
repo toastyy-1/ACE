@@ -43,7 +43,7 @@ export function batchView(shared) {
   const parameters = () => state.table.columns.filter(c => c.kind === "parameter" && c.name !== SEED);
   const metrics = () => state.table.columns.filter(c => c.kind === "metric");
   const sampleId = row => row.id.includes("/") ? row.id : `${state.batch}/${row.id}`;
-  const openSample = row => shared.open("flight", `${sampleId(row)}:${state.rocket}`);
+  const openSample = row => state.table.flights && shared.open("flight", `${sampleId(row)}:${state.rocket}`);
 
   /** Fills a select with the columns. Keeps the choice if it is still there. */
   function columnOptions(select, first = []) {
@@ -107,7 +107,7 @@ export function batchView(shared) {
       const s = state.table.stats[c.name] ?? {}, { k, unit } = scaleOf(c);
       const pick = h("button", { className: "link", title: c.help ?? "", onclick: () => pickMetric(c.name) }, c.label);
       pick.setAttribute("aria-pressed", c.name === state.metric);
-      const drop = Object.hasOwn(shared.plots.metrics ?? {}, c.name) && h("button", { className: "quiet drop", title: "Remove", ariaLabel: `Remove ${c.label}`, onclick: () => dropMetric(c.name) }, "✕");
+      const drop = state.table.flights && Object.hasOwn(shared.plots.metrics ?? {}, c.name) && h("button", { className: "quiet drop", title: "Remove", ariaLabel: `Remove ${c.label}`, onclick: () => dropMetric(c.name) }, "✕");
       return h("tr", { className: c.name === state.metric ? "on" : "" }, h("td", {}, pick), h("td", { className: "dim" }, s.share === undefined ? unit : "%"),
         c.missing?.length && !s.n ? h("td", { colSpan: STATS.length, className: "dim" }, `${c.missing.length > 3 ? `${c.missing.length} columns` : c.missing.join(", ")} not exported`)
           : s.share === undefined ? STATS.map(([key]) => h("td", { className: "num" }, number((s[key] ?? NaN) * k, 4)))
@@ -338,7 +338,7 @@ export function batchView(shared) {
     const shown = state.allRows ? sorted : sorted.slice(0, TABLE_ROWS);
     samplesTable.replaceChildren(h("table", {},
       h("thead", {}, h("tr", {}, head("sample", "Sample", "", false), head("state", "State", "", false), columns.map((c, i) => head(c.name, withUnit(c.label, scales[i].unit), c.help)))),
-      h("tbody", {}, shown.map(r => h("tr", {}, h("td", {}, h("button", { className: "link", onclick: () => openSample(r) }, r.sample)),
+      h("tbody", {}, shown.map(r => h("tr", {}, h("td", {}, state.table.flights ? h("button", { className: "link", onclick: () => openSample(r) }, r.sample) : r.sample),
         h("td", { className: r.state === "failed" ? "bad" : "dim", title: r.message ?? "" }, r.state),
         columns.map((c, i) => h("td", { className: "num" }, c.name === SEED ? r.values[i] : number((r.values[i] ?? NaN) * scales[i].k))))))));
     moreRows.hidden = shown.length === rows.length;
@@ -432,8 +432,11 @@ export function batchView(shared) {
     }
     metricSelect.value = state.metric;
     if (state.xFor !== id) { state.xFor = id; scatterX.value = (parameters().find(varied) ?? state.table.columns[0]).name; scatterY.value = state.metric; }
-    PANELS.forEach(p => p.draw());
-    if (state.channelsOf !== id) {
+    // without the flights there is nothing to plot over time or to compute a new result from
+    newMetric.el.hidden = overTime.el.hidden = !state.table.flights;
+    landing.el.hidden = !state.table.landing;
+    PANELS.filter(p => p === sweep || !p.el.hidden).forEach(p => p.draw());
+    if (state.table.flights && state.channelsOf !== id) {
       const first = state.table.rows.find(r => r.state === "done") ?? state.table.rows[0];
       state.channels = await api("/api/channels", { source: `${sampleId(first)}:${state.rocket}` }).catch(() => []);
       if (state.channels.length) state.channelsOf = id;

@@ -324,6 +324,39 @@ class Pages(unittest.TestCase):
         self.click("Open in analysis")
         self.wait(lambda: "mach not exported" in self.find("#analysis .batch table").text)
 
+    def test_batch_that_only_keeps_results(self):
+        self.duplicate_example("lean")
+        self.open("sim/batch")
+        self.click("Add typical set")
+        self.type(self.field("Samples"), 4)
+        self.type(self.field("Stop at"), 100)
+        self.field("Keep only results").click()
+        self.assertEqual(self.browser.switch_to.active_element, self.field("Keep only results"))
+        button = self.field("Results")
+        self.assertEqual(button.text, "all")
+        button.click()
+        self.click("None", ".resultsdialog")
+        for name in ("Max altitude", "Max Mach"):
+            next(e for e in self.browser.find_elements(By.CSS_SELECTOR, ".resultsdialog label") if e.text == name).click()
+        self.click("Done", ".resultsdialog")
+        self.assertEqual(button.text, "2 results")
+        self.open("sim/batch")  # the draft keeps them
+        self.wait(lambda: self.field("Results").text == "2 results")
+        self.click("Start 4 runs")
+        self.wait(lambda: "4 of 4" in self.find("#sim").text)
+        self.assertEqual(self.visible(".samples"), 1)
+        self.assertNotIn("Export CSVs", self.find("#sim").text)
+        self.click("Open in analysis")
+        self.wait(lambda: "4 of 4 samples" in self.find("#analysis").text)
+        self.wait(lambda: self.visible("#analysis .batch canvas") >= 2)
+        text = self.find("#analysis .batch").text
+        self.assertIn("Max Mach", text)
+        for gone in ("Max speed", "All samples", "Landing dispersion"):
+            self.assertNotIn(gone, text)
+        self.assertFalse(list((self.root / "data/runs" / self.newest_run()["id"]).glob("0*/data/*")))
+        self.open("analysis/flight")
+        self.assertNotIn("lean", self.find("#analysis .flight").text)
+
     def test_theme(self):
         theme = lambda: self.browser.execute_script("return document.documentElement.dataset.theme")
         before = theme()

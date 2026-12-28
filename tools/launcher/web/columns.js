@@ -7,8 +7,11 @@ const TIME = "t";                    // always exported, plots need it
 export const CSV_BYTES = 22;         // per value of a single run, which keeps the CSV and a .npy copy
 export const BATCH_BYTES = 8;        // per value of a batch, which only keeps the .npy
 
-let known = { columns: [], uses: [] }; // GET /api/columns
+let known = { columns: [], uses: [], results: [] }; // GET /api/columns
 export async function loadColumns() { known = await api("/api/columns"); }
+
+/** What a batch can keep of its flights: [{name, help}]. alone leaves out what needs two rockets. */
+export const resultChoices = alone => known.results.filter(r => !(alone && r.paired));
 
 /** The entries these rockets can export, with only as many fin columns as there are fins. */
 function available(rockets) {

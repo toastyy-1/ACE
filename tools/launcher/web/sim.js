@@ -75,7 +75,7 @@ const config = new Proxy({}, {
 let single, problems = [], checkNumber = 0;
 
 function groups(part) {
-  return store.schema[part].map(g => h("details", { open: !g.closed }, h("summary", {}, g.group),
+  return store.schema[part].map(g => h("details", { className: "group", open: !g.closed }, h("summary", {}, g.group),
     form(g.keys.map(k => ({ ...k, key: `${part}.${k.key}` })), config, { onChange: changed, readonly: store.setup.readonly })));
 }
 
@@ -95,9 +95,9 @@ function initSingle(root) {
     sim: h("div"), imu: h("div"),
   };
   single.columns.addEventListener("change", redraw);
-  const line = (label, input, unit = "") => h("label", { className: "line" }, h("span", {}, label), input, unit);
-  root.append(h("div", { className: "single" },
-    h("div", {},
+  const line = (label, input, unit) => h("label", { className: "line" }, h("span", {}, label), input, unit ? h("span", { className: "unit" }, unit) : null);
+  root.append(h("div", { className: "single settings" },
+    h("div", { className: "columns" },
       h("div", { className: "panel" }, h("h2", {}, "Sim settings"), single.sim),
       h("div", { className: "panel" }, h("h2", {}, "IMU error model"), single.imu)),
     h("div", { className: "panel runbox" }, h("h2", {}, "Run"),

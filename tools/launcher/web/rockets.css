@@ -1,7 +1,10 @@
-/* the Rockets section: three columns that scroll on their own */
-.rockets { height: 100%; display: grid; grid-template-columns: 190px minmax(0, 1fr) 330px; }
+/* the Rockets section: list, rocket, its stages and the picture, which scroll on their own */
+.rockets { height: 100%; display: grid; grid-template-columns: 190px minmax(0, 960px) minmax(330px, 1fr); }
 .rockets > * { overflow: auto; padding: 12px; min-width: 0; }
 .rockets .list { border-right: 1px solid var(--line); }
+.rockets .edit { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: minmax(0, 1fr); padding: 0; overflow: hidden; }
+.rockets .edit > * { overflow: auto; padding: 12px; }
+.rockets .edit > * + * { padding-left: 0; }
 .rockets .look { border-left: 1px solid var(--line); background: var(--surface); }
 
 .rocketlist { list-style: none; margin: 8px 0 0; padding: 0; }
@@ -12,24 +15,20 @@
 .listhead { justify-content: space-between; }
 .listhead h2, .rockets .stagehead h2 { margin: 0; }
 
-.rockets .form { grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); }
-.rockets .key { grid-template-columns: 110px minmax(0, 1fr) 44px; }
-.rockets .key.wide { grid-column: 1 / -1; max-width: 640px; }
 .rockets .key[data-level=error] > label { color: var(--bad); }
 .rockets .key[data-level=warn] > label { color: var(--warn); }
 .rockets :is(input, select):disabled { color: var(--text-2); background: var(--page); }
-.rockets .group { margin-bottom: 14px; }
-.rockets .stagehead { margin-bottom: 8px; }
-.rockets .stagehead { justify-content: space-between; }
+.rockets .stagehead { margin-bottom: 8px; min-height: 28px; justify-content: space-between; }
 .rockets .stagehead .actions { display: flex; gap: 4px; }
 .rockets .stage { position: relative; padding: 8px 12px; }
-.rockets .stage > details > summary { padding-right: 230px; }
-.rockets .stage > details[open] > summary { margin-bottom: 8px; }
+.rockets .stage > details > summary { padding: 0 0 4px; line-height: 28px; }
+.rockets .stage > details > summary > span { display: block; font-weight: 400; line-height: 1.4; }
+.rockets .stage > details[open] > summary { margin-bottom: 8px; border-bottom: 1px solid var(--grid); }
 .stagebuttons { position: absolute; top: 8px; right: 12px; display: flex; gap: 4px; }
 
 .curveplot .plot { height: 170px !important; } /* chart.js sets its own height */
 .curveplot p { margin: 0 0 6px; min-height: 1.4em; }
-.curvepanel { max-width: 640px; }
+.curvepanel { margin-top: 8px; }
 .curvedialog { width: 760px; }
 .curveedit { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 12px; margin-bottom: 8px; }
 
@@ -61,12 +60,17 @@
 .look .stats table { width: 100%; margin-bottom: 12px; font-size: 12px; }
 .look .stats td, .look .stats th { padding-right: 0; padding-left: 6px; }
 .look .stats td:first-child { padding-left: 0; white-space: normal; }
-.look h3 { margin-top: 10px; }
+.look .stats h3:first-child { margin-top: 0; }
+/* the numbers move next to the picture when there is room */
+.rockets .look { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 12px 24px; align-content: start; }
 
-@media (max-width: 1250px) {
-  .rockets { grid-template-columns: 170px minmax(0, 1fr) 290px; }
+@media (max-width: 1390px) {
+  .rockets { grid-template-columns: 170px minmax(0, 460px) minmax(290px, 1fr); }
+  .rockets .edit { display: block; overflow: auto; }
+  .rockets .edit > * { overflow: visible; }
+  .rockets .edit > * + * { padding: 0 12px 12px; }
 }
 @media (max-width: 860px) {
   .rockets { display: block; overflow: auto; }
-  .rockets > * { overflow: visible; }
+  .rockets > *, .rockets .edit { overflow: visible; }
 }

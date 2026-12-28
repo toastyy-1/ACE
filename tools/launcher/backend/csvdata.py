@@ -209,6 +209,16 @@ def read(path, finished=False):
     return table
 
 
+def read_once(path):
+    """The Table of a finished CSV that is about to be deleted, so nothing is cached. None if a part of it can't be read."""
+    header, _, body = Path(path).read_bytes().partition(b"\n")
+    names = [n.strip() for n in header.decode("utf-8", "replace").split(",")]
+    rows = parse_rows(body, len(names))
+    if len(rows) != body.count(b"\n") or body and not body.endswith(b"\n"):
+        return None
+    return Table(names, np.ascontiguousarray(rows.T), 0)
+
+
 # ---- without the CSV ----
 
 def same_numbers(text, table):

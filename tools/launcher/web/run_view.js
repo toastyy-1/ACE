@@ -15,6 +15,7 @@ export const isActive = run => ["queued", "building", "running"].includes(run.st
 export const runUrl = id => `/api/runs/${id.split("/").map(encodeURIComponent).join("/")}`;
 export const analysisLink = run => run.kind === "batch" ? `#analysis/batch/${run.id}` : `#analysis/flight/${run.id}`;
 export const runName = run => run.label || `${run.setup}, ${run.id.split("/").at(-1)}`;
+const onlyResults = run => !!run.request?.definition?.results_only; // its flights are deleted
 export const stateClass = state => ({ done: "good", failed: "bad", stopped: "warn" })[state] ?? "";
 
 export function duration(seconds) {
@@ -299,7 +300,7 @@ function dataPanel(id, onChange) {
     show(now !== "");
     csv.hidden ||= wanted.length > 1;
     csv.href = `/api/csv?source=${encodeURIComponent(wanted[0])}`;
-    setText(note, isActive(run) ? "Waiting for data" : "No data");
+    setText(note, isActive(run) ? "Waiting for data" : onlyResults(run) ? "Only the results were kept" : "No data");
     if (now && (force || now !== last)) await plots.update(wanted);
     last = now;
   }
@@ -353,7 +354,7 @@ function samplesPanel(run) {
 
   async function update(now) {
     progress(now);
-    exporter.hidden = isActive(now) || !now.progress?.done;
+    exporter.hidden = onlyResults(run) || isActive(now) || !now.progress?.done;
     samples = await api(`/api/batches/${encodeURIComponent(run.id)}/samples`);
     if (!paths && samples.length) {
       try { labels = new Map((await api(`/api/setups/${encodeURIComponent(run.setup)}/parameters`)).map(p => [p.path, p])); } catch (e) { if (!e.status) throw e; }
@@ -395,6 +396,7 @@ export function openRun(root, id) {
     stop.hidden = !isActive(run) || run.kind === "sample";
     again.hidden = isActive(run) || run.kind === "sample" || !run.request;
     analyze.href = analysisLink(run);
+    analyze.hidden = run.kind === "sample" && onlyResults(run);
   }
 
   function build() {
