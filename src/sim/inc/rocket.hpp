@@ -259,8 +259,9 @@ class Rocket {
     void update_dynamics_6DoF_RK4(double current_time);
     void update_mass();
     void update_flight_controller(double current_time);
-    bool hits(const Rocket& other, double dt) const;
+    bool hits(const Rocket& other, double dt, double* miss_out = nullptr) const;
     void collide() { exploded = collided = true; }
+    void export_now();
 
     ///////////////////////////////////////////////////////////////////////////////////////////////
     // functions used by flight controller                                                       //
@@ -326,6 +327,13 @@ class Rocket {
 
     // flight data csv writer
     std::unique_ptr<DataExport> data_export;
+    struct ExportSnapshot {
+        double t = 0, m = 0, m_fuel = 0;
+        bool on_ground = false;
+        Vec3 M_aero = {0, 0, 0}, M_thrust = {0, 0, 0};
+        bool valid = false;
+        bool written = false;
+    } last_export;
 
     // initial launch geometry (origin, target, launch attitude, such things)
     RocketStartState start_state;

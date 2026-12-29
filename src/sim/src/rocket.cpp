@@ -166,15 +166,17 @@ double Rocket::rocket_body_length() const {
  * checks if two rockets hit one another
  * @param subject rocket that potentiAlly got hit
  * @param dt time step
+ * @param miss_out
  * @return if the two spheres overlapped at any point in the step
  */
-bool Rocket::hits(const Rocket& subject, double dt) const {
+bool Rocket::hits(const Rocket& subject, double dt, double* miss_out) const {
     Vec3 dr = subject.r - r;
     Vec3 dv = subject.v - v;
 
     double dv2 = dv.dot(dv);
     double t_ca = dv2 > 0 ? std::clamp(dr.dot(dv) / dv2, 0.0, dt) : 0.0;
     double miss_distance = (dr - dv * t_ca).mag();
+    if (miss_out) *miss_out = miss_distance;
 
     double length = rocket_body_length() + props.nosecone_length;
     double other_length = subject.rocket_body_length() + subject.props.nosecone_length;
@@ -465,8 +467,17 @@ void Rocket::update_dynamics_6DoF_RK4(double current_time) {
     a_spec = rotate_by_quat(q_rocket.conjugate(), a - g_end);
 
     // log the end-of-step state if this rocket is tracking data
+    last_export = {t_end, m_end, m_fuel_current - fuel_end, on_ground, drag_end.torque, prop_end.torque, true, false};
     if (data_export && data_export->due(t_end)) {
-        export_state(t_end, m_end, m_fuel_current - fuel_end, on_ground, drag_end.torque, prop_end.torque);
+        export_state(t_end, last_export.m, last_export.m_fuel, on_ground, last_export.M_aero, last_export.M_thrust);
+        last_export.written = true;
+    }
+}
+
+void Rocket::export_now() {
+    if (data_export && last_export.valid && !last_export.written) {
+        export_state(last_export.t, last_export.m, last_export.m_fuel, last_export.on_ground, last_export.M_aero, last_export.M_thrust);
+        last_export.written = true;
     }
 }
 

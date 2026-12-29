@@ -24,12 +24,16 @@ namespace sim {
             for (size_t j = i + 1; j < rockets.size(); j++) {
                 Rocket& a = rockets[i];
                 Rocket& b = rockets[j];
-                if (a.is_exploded() || b.is_exploded() || !a.hits(b, consts::TIME_STEP)) continue;
+                double miss = 0.0;
+                if (a.is_exploded() || b.is_exploded() || !a.hits(b, consts::TIME_STEP, &miss)) continue;
 
                 a.collide();
                 b.collide();
+                a.export_now();
+                b.export_now();
                 double speed = (a.get_state().v - b.get_state().v).mag();
-                std::printf("COLLISION at t = %.2f s: %s hit %s at %.1f m/s\n", t, a.get_name().c_str(), b.get_name().c_str(), speed);
+                std::printf("COLLISION at t = %.2f s: %s hit %s at %.1f m/s (miss %.3f m)\n",
+                            t, a.get_name().c_str(), b.get_name().c_str(), speed, miss);
                 std::fflush(stdout);
             }
         }
