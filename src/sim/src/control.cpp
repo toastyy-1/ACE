@@ -90,13 +90,14 @@ void Rocket::update_flight_controller(double current_time) {
     fc_api.update(fc.get(), &fc_sens, &fc_cmd);
 
     fc_sim_connector::end();
-    apply_fc_commands();
 }
 
 /**
  * @brief apply a step's worth of buffered commands
  */
 void Rocket::apply_fc_commands() {
+    if (!fc_started || exploded) return; // no controller
+
     // a nonzero cutoff_fraction burns that much of this step before the cutoff
     if (fc_cmd.cutoff) {
         if (fc_cmd.cutoff_fraction > 0.0) command_final_burn_fraction(fc_cmd.cutoff_fraction);

@@ -113,14 +113,17 @@ namespace sim {
                 !!! NOTE !!! THE ROCKET SHOULD NOT BE CONTROLLED FROM HERE AT ALL ASSUMING THE FC IS ACTIVE
             */
 
+            for (Rocket& r : rocket_list) r.update_mass();
+
+            // update flight controllers
+            for (Rocket& r : rocket_list) r.update_flight_controller(t);
+
             // for each rocket, perform sim calculations individually for each one through the list until every one is updated independently of one another
             for (size_t i = 0; i < rocket_list.size(); i++) {
                 Rocket& r = rocket_list[i];
-                // lets the flight controller process data to send commands to the rocket
-                r.update_flight_controller(t);
+                r.apply_fc_commands();
 
-                // update the position, orientation, and mass of the rocket
-                r.update_mass();
+                // update the position and orientation of the rocket
                 r.update_dynamics_6DoF_RK4(t);
 
                 // delete rocket if it exploded

@@ -259,6 +259,7 @@ class Rocket {
     void update_dynamics_6DoF_RK4(double current_time);
     void update_mass();
     void update_flight_controller(double current_time);
+    void apply_fc_commands(); // applies the commands sent by the FC through the API
     bool hits(const Rocket& other, double dt) const;
     void collide() { exploded = collided = true; }
     void export_now();
@@ -303,9 +304,6 @@ class Rocket {
 
     bool fc_started = false;
     double fc_last_time = 0.0;
-
-    // applies the commands sent by the FC through the API
-    void apply_fc_commands();
 
     // topography
     RoundEarth* topo = &RoundEarth::Get();

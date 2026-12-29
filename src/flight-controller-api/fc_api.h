@@ -151,9 +151,7 @@ typedef struct fc_debug_rocket {
 
 /**
  * @warning debug feature
- * true state of a rocket in rocket.yaml. rockets earlier in rocket.yaml have
- * already been stepped to the next time step when this is called so just be
- * aware of that because the states might not match up if you order it wrong!!!
+ * true state of a rocket in rocket.yaml
  * @return 1 and fills out if that rocket exists, 0 if not
  */
 int fc_debug_get_rocket(const char* name, fc_debug_rocket* out);
