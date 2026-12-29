@@ -16,6 +16,7 @@
 namespace sim {
 
     /**
+     * @brief blows up every pair of rockets that touched during the last step
      * @param rockets rocket array
      * @param t sim time
      */
@@ -28,8 +29,11 @@ namespace sim {
 
                 a.collide();
                 b.collide();
+                a.export_now();
+                b.export_now();
                 double speed = (a.get_state().v - b.get_state().v).mag();
-                std::printf("COLLISION at t = %.2f s: %s hit %s at %.1f m/s\n", t, a.get_name().c_str(), b.get_name().c_str(), speed);
+                std::printf("COLLISION at t = %.2f s: %s hit %s at %.1f m/s\n",
+                            t, a.get_name().c_str(), b.get_name().c_str(), speed);
                 std::fflush(stdout);
             }
         }
