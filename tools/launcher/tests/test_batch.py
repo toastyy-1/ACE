@@ -2,7 +2,7 @@ import statistics
 import time
 from unittest import mock
 
-from backend import analysis, batch, layout, runs
+from backend import analysis, batch, csvdata, layout, runs
 from backend.layout import ApiError
 from backend.server import Request, clean
 from tests.test_runs import TempRoot
@@ -223,6 +223,25 @@ class Batches(TempRoot):
         self.assertLess(time.monotonic() - began, 1)
         self.assertEqual(self.states(record["id"]), ["stopped"] * 30)
         self.assertEqual(runs.ACTIVE, {})
+
+    def test_stop_interrupts_the_work_on_finished_flights(self):
+        self.setup("good")
+        (self.root / "program-headless").write_text("#!/bin/sh\n{ echo t,altitude; seq -f '%g,1' 2000; } > data/one.csv\n")
+        parse = csvdata.parse_rows
+
+        def slow_parse(*arguments):
+            time.sleep(0.05)
+            return parse(*arguments)
+        for results_only, state in ((True, "stopped"), (False, "done")):
+            with mock.patch.object(csvdata, "BLOCK", 50), mock.patch.object(csvdata, "parse_rows", side_effect=slow_parse) as parsing:
+                record = batch.start("good", monte_carlo(samples=2, workers=2, results_only=results_only))
+                self.wait_for(lambda: parsing.call_count > 4)
+                began = time.monotonic()
+                self.assertEqual(runs.stop(record["id"])["state"], "stopped")
+                self.assertLess(time.monotonic() - began, 1)
+            self.assertEqual(self.states(record["id"]), [state] * 2)
+            for sample in ("0001", "0002"):
+                self.assertEqual((layout.RUNS / record["id"] / sample / "data/one.csv").read_text().count("\n"), 2001)
 
     def test_editing_the_setup_does_not_reach_a_running_batch(self):
         setup = self.setup("good")

@@ -369,15 +369,26 @@ class Batch:
         sample["state"] = "running"
         self.changed = True
         runs.fly(flight, program, folder)
-        if flight.record["state"] == "done":
-            self.store(sample, folder / "data")
-        sample.update({key: flight.record[key] for key in ("state", "exit_code", "message")})
+        ended = {key: flight.record[key] for key in ("state", "exit_code", "message")}
+        if ended["state"] == "done":
+            try:
+                self.store(sample, folder / "data")
+            except csvdata.Stopped:
+                ended["state"] = "stopped"
+        sample.update(ended)
+
+    def check(self):
+        """Lets a stop interrupt the work on a finished flight."""
+        if self.run.stopping.is_set():
+            raise csvdata.Stopped
 
     def store(self, sample, folder):
-        """Keeps the results or the whole flight. If the results can't be computed the flight stays."""
+        """Keeps the results or the whole flight. If the results can't be computed the flight stays. Raises Stopped without results."""
         if self.kept:
             try:
-                return analysis.keep_results(self.reader, sample, self.defs, self.texts, self.run.record["rockets"])
+                return analysis.keep_results(self.reader, sample, self.defs, self.texts, self.run.record["rockets"], self.check)
+            except csvdata.Stopped:
+                raise
             except Exception as e:
                 self.run.log.add("launcher", f"kept the flight data of sample {sample['id']}: {e}")
         self.pack(folder)
@@ -386,7 +397,9 @@ class Batch:
         """The .npy files hold the same numbers as the CSVs in a third of the space."""
         for file in folder.glob("*.csv"):
             try:
-                csvdata.pack(file)
+                csvdata.pack(file, self.check)
+            except csvdata.Stopped:
+                return  # the CSVs hold the same flight
             except OSError as e:
                 self.run.log.add("launcher", f"kept {file.relative_to(self.run.folder)}: {e.strerror}")
 

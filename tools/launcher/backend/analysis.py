@@ -672,17 +672,20 @@ def result_texts(kept):
     return [*dict.fromkeys(m["expr"] for m in kept["metrics"].values()), *(LANDING_VALUES if kept["landing"] else ())]
 
 
-def keep_results(batch, sample, defs, texts, rockets):
+def keep_results(batch, sample, defs, texts, rockets, check=csvdata.no_check):
     """Computes the results of a finished sample, saves them and deletes its CSVs. Raises an error before it deletes any."""
     folder, flights = batch.folder / sample["id"], {}
     files = {rocket: csv_path(folder / "data", rocket) for rocket in rockets}
     for rocket, path in files.items():
-        table = csvdata.read_once(path)
+        table = csvdata.read_once(path, check)
         if table is None or not table.rows:
             raise ApiError(f"{path.name} is empty or incomplete")
         flights[rocket] = batch.dataset(sample, rocket, defs, table)
-    found = {rocket: {text: [v if np.isfinite(v) else None, unit] for text, (v, unit) in compute(batch, sample, rocket, defs, texts, flights).items()}
-             for rocket in flights}
+    found = {}
+    for rocket in flights:
+        check()
+        values = compute(batch, sample, rocket, defs, texts, flights)
+        found[rocket] = {text: [v if np.isfinite(v) else None, unit] for text, (v, unit) in values.items()}
     write_text(folder / RESULTS, json.dumps(found, ensure_ascii=False))
     for path in files.values():
         path.unlink()

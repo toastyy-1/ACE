@@ -17,12 +17,21 @@ import numpy as np
 BLOCK = 4 << 20             # bytes of text parsed at a time, small so other requests get their turn
 MEMORY_LIMIT = 1 << 30      # bytes of parsed data kept in memory
 FILES_LIMIT = 5000          # files kept open, cached ones take almost no memory
+CHECK_LINES = 5000          # lines compared at a time by same_numbers
 TAIL = 200                  # bytes compared to notice that a file was replaced
 CACHE_SUFFIX = ".npy"
 HEADER_SUFFIX = ".header"    # there instead of the CSV once it is packed
 PACKED = "packed"
 
 _versions = itertools.count(1)
+
+
+class Stopped(Exception):
+    """Raised by a check function to give up on a long read."""
+
+
+def no_check():
+    pass
 
 
 class Table(NamedTuple):
@@ -60,8 +69,9 @@ def parse_rows(text, width):
 class CsvFile:
     """One CSV. read() only parses what was added since the last call."""
 
-    def __init__(self, path):
+    def __init__(self, path, check=no_check):
         self.path = Path(path)
+        self.check = check
         self.cache = self.path.with_name(self.path.name + CACHE_SUFFIX)
         self.header = self.path.with_name(self.path.name + HEADER_SUFFIX)
         self.lock = Lock()
@@ -123,6 +133,7 @@ class CsvFile:
             f.seek(self.offset)
             rest = b""
             while block := f.read(BLOCK):
+                self.check()
                 block = rest + block
                 end = block.rfind(b"\n") + 1  # the last line may be half written
                 rest = block[end:]
@@ -209,35 +220,54 @@ def read(path, finished=False):
     return table
 
 
-def read_once(path):
-    """The Table of a finished CSV that is about to be deleted, so nothing is cached. None if a part of it can't be read."""
-    header, _, body = Path(path).read_bytes().partition(b"\n")
-    names = [n.strip() for n in header.decode("utf-8", "replace").split(",")]
-    rows = parse_rows(body, len(names))
-    if len(rows) != body.count(b"\n") or body and not body.endswith(b"\n"):
+def read_once(path, check=no_check):
+    """The Table of a finished CSV that is about to be deleted, so nothing is cached. None if a part of it can't be read.
+
+    check is called between blocks and can raise Stopped.
+    """
+    with open(path, "rb") as f:
+        names = [n.strip() for n in f.readline().decode("utf-8", "replace").split(",")]
+        parts, rest = [np.empty((0, len(names)))], b""
+        while block := f.read(BLOCK):
+            check()
+            block = rest + block
+            end = block.rfind(b"\n") + 1
+            rows = parse_rows(block[:end], len(names))
+            if len(rows) != block.count(b"\n"):
+                return None
+            parts.append(rows)
+            rest = block[end:]
+    if rest:
         return None
-    return Table(names, np.ascontiguousarray(rows.T), 0)
+    return Table(names, np.ascontiguousarray(np.concatenate(parts).T), 0)
 
 
 # ---- without the CSV ----
 
-def same_numbers(text, table):
+def same_numbers(text, table, check=no_check):
     """True if the table holds every number of the CSV text. Reads the text in another way than parse_rows."""
     header, _, body = text.partition(b"\n")
     if [n.strip() for n in header.decode("utf-8", "replace").split(",")] != table.names or not body.endswith(b"\n"):
         return False
+    lines = body[:-1].split(b"\n")
+    if len(lines) != table.rows:
+        return False
     try:
-        rows = [list(map(float, line.split(b","))) for line in body[:-1].split(b"\n")]
-        return np.array_equal(np.array(rows).T, table.data, equal_nan=True)
+        for i in range(0, len(lines), CHECK_LINES):
+            check()
+            rows = [list(map(float, line.split(b","))) for line in lines[i:i + CHECK_LINES]]
+            if not np.array_equal(np.array(rows).T, table.data[:, i:i + CHECK_LINES], equal_nan=True):
+                return False
     except ValueError:
         return False
+    return True
 
 
-def pack(path):
+def pack(path, check=no_check):
     """Deletes a finished CSV once its cache holds the same numbers. Returns False if the CSV had to stay."""
-    file = CsvFile(path)
+    file = CsvFile(path, check)
     table = file.read(finished=True)
-    if not file.mapped or not same_numbers(file.path.read_bytes(), table):
+    if not file.mapped or not same_numbers(file.path.read_bytes(), table, check):
         return False
     tmp = file.header.with_name(f".{file.header.name}.{get_ident()}.tmp")
     tmp.write_text(",".join(table.names), encoding="utf-8")
