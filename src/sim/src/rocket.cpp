@@ -163,24 +163,42 @@ double Rocket::rocket_body_length() const {
 }
 
 /**
- * checks if two rockets hit one another
- * @param subject rocket that potentiAlly got hit
- * @param dt time step
- * @param miss_out
- * @return if the two spheres overlapped at any point in the step
+ * @brief checks if two rockets hit one another
+ * @param subject rocket that potentially got hit
+ * @param dt time step 
+ * @return if the two capsule hulls colided
  */
-bool Rocket::hits(const Rocket& subject, double dt, double* miss_out) const {
+bool Rocket::hits(const Rocket& subject, double dt) const {
     Vec3 dr = subject.r - r;
     Vec3 dv = subject.v - v;
 
+    // com dist
     double dv2 = dv.dot(dv);
     double t_ca = dv2 > 0 ? std::clamp(dr.dot(dv) / dv2, 0.0, dt) : 0.0;
-    double miss_distance = (dr - dv * t_ca).mag();
-    if (miss_out) *miss_out = miss_distance;
+    Vec3 rel_ca = dr - dv * t_ca;
 
-    double length = rocket_body_length() + props.nosecone_length;
-    double other_length = subject.rocket_body_length() + subject.props.nosecone_length;
-    return miss_distance < (length + other_length) / 2;
+    // represent each hull as capsule
+    double len1 = rocket_body_length() + props.nosecone_length;
+    double len2 = subject.rocket_body_length() + subject.props.nosecone_length;
+    double R1 = props.max_radius(active_idx);
+    double R2 = subject.props.max_radius(subject.active_idx);
+    double inset1 = std::min(R1, len1 / 2), inset2 = std::min(R2, len2 / 2);
+
+    Vec3 u1 = nose_from_quat(q_rocket);
+    Vec3 u2 = nose_from_quat(subject.q_rocket);
+    Vec3 d1 = u1 * (len1 - 2 * inset1);
+    Vec3 d2 = u2 * (len2 - 2 * inset2);
+    Vec3 dp = u1 * (inset1 - z_cm) - u2 * (inset2 - subject.z_cm) - rel_ca;
+
+    // shortest distance between two segments
+    double a = d1.dot(d1), b = d1.dot(d2), c = d1.dot(dp);
+    double e = d2.dot(d2), f = d2.dot(dp);
+    double denom = a * e - b * b;
+    double s1 = denom > 1e-12 * a * e ? std::clamp((b * f - c * e) / denom, 0.0, 1.0) : 0.0;
+    double s2 = e > 0 ? std::clamp((b * s1 + f) / e, 0.0, 1.0) : 0.0;
+    s1 = a > 0 ? std::clamp((b * s2 - c) / a, 0.0, 1.0) : 0.0;
+
+    return (dp + d1 * s1 - d2 * s2).mag() < R1 + R2;
 }
 
 /**

@@ -259,7 +259,7 @@ class Rocket {
     void update_dynamics_6DoF_RK4(double current_time);
     void update_mass();
     void update_flight_controller(double current_time);
-    bool hits(const Rocket& other, double dt, double* miss_out = nullptr) const;
+    bool hits(const Rocket& other, double dt) const;
     void collide() { exploded = collided = true; }
     void export_now();
 
