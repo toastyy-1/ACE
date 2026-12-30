@@ -3,7 +3,7 @@
 import { h, api, attempt, debounce, ago } from "./ui.js";
 import { store, subscribe, changed } from "./store.js";
 import { form } from "./forms.js";
-import { openRun, poll, start, isActive, runUrl, analysisLink, runName, stateClass, duration, elapsed, sizeText } from "./run_view.js";
+import { openRun, poll, start, isActive, runUrl, analysisLink, hasData, runName, stateClass, duration, elapsed, sizeText } from "./run_view.js";
 import { bytesPerMinute, columnsButton, CSV_BYTES } from "./columns.js";
 import * as batch from "./batch_form.js";
 
@@ -197,7 +197,7 @@ function makeRow(run) {
   const cells = Array.from({ length: 7 }, () => h("td"));
   const analyze = h("a", { href: analysisLink(run) }, "Analysis"), del = h("button", { className: "drop", onclick: () => remove([row.run]) }, "Delete…");
   const el = h("tr", {}, h("td", {}, box), h("td", {}, label), cells, h("td", {}, h("span", { className: "row" }, h("a", { href: `#sim/runs/${run.id}` }, "Open"), analyze, del)));
-  const row = { run, el, box, label, cells, del };
+  const row = { run, el, box, label, cells, analyze, del };
   return row;
 }
 
@@ -217,6 +217,7 @@ function drawList() {
     row.cells[3].className = stateClass(run.state);
     row.cells[3].title = run.message ?? "";
     row.cells[4].title = run.started ? new Date(run.started * 1000).toLocaleString() : "";
+    row.analyze.hidden = !hasData(run);
     row.box.disabled = row.del.disabled = isActive(run);
     row.el.hidden = !`${run.label ?? ""} ${run.setup} ${run.id}`.toLowerCase().includes(words);
   }

@@ -16,6 +16,7 @@ reads what they write.
 | `backend/setups.py` | reads, checks, writes and copies setups |
 | `backend/checks.py` | what is wrong with a config, and the rules behind it |
 | `backend/yamledit.py` | changes values in YAML text and leaves everything else as it is |
+| `backend/places.py` | start positions: latitude, longitude and so on to ECI and back, shapes for a batch |
 | `backend/vehicle.py` | drawing and numbers of a rocket (mass, delta v, thrust to weight) |
 | `backend/runs.py` | builds and starts the sim, run folders, logs |
 | `backend/batch.py` | Monte Carlo, sweeps, sensitivity studies |
@@ -30,6 +31,7 @@ reads what they write.
 | `web/columns.js` | the button and dialog that choose the exported columns |
 | `web/results.js` | the button and dialog that choose the results a batch keeps |
 | `web/ui.js`, `web/forms.js`, `web/chart.js` | helpers, inputs from `config_keys.json`, canvas plots |
+| `web/placement.js`, `web/globe.js`, `web/coast.js` | start positions of a batch, their map and its outlines |
 | `web/vehicle_view.js`, `web/curve_editor.js` | picture of a rocket, thrust curve plot and editor |
 | `web/rockets.js`, `web/sim.js`, `web/analysis.js` | the three sections |
 
@@ -53,7 +55,8 @@ data/runs/<id>/                     one run, id is YYYYMMDD-HHMMSS-<setup>
   data/<rocket>.csv.header          column names, for a batch's samples in place of the CSV
 data/runs/<id>/<0001...>/           for a batch: every sample is a run folder like the above
 data/runs/<id>/<0001...>/results.json   in place of the CSVs with results_only: {rocket: {expression: [value, unit]}}
-data/runs/<id>/build, program-headless   for a batch: copies, so a rebuild can't change a running batch
+data/runs/<id>/build, program*          for a batch: copies, so a rebuild can't change a running batch
+data/runs/<id>/together/            for a batch flown together: the run folder of its one sim
 data/runs/<id>/csv/                 for a batch: exported CSVs, <sample>_<rocket>.csv
 data/runs/<id>/batch.json           for a batch: {"definition", "kept": null or {"metrics", "landing"}, "samples": [{"id", "values", "state", "exit_code", "message"}]}
 data/trash/                         deleted setups
@@ -77,6 +80,8 @@ A value's *path* is `<file>.<path in it>`, with list items by index: `sim.time_s
 `rocket.rockets.0.stage.1.dry_mass`, `rocket.rockets.0.eci_velocity_m_s.2`, `imu.accelerometer.bias.0`.
 Two paths per stage aren't YAML keys: `...stage.N.thrust_scale` multiplies the thrust curve and
 `...stage.N.burn_time_scale` stretches its time axis. Both only work on a snapshot, by writing a scaled curve into it.
+A rocket that starts at an ECI state has two more groups: `...start_over_ground.` and `...start_inertial.` with `lat`,
+`lon`, `altitude`, `speed`, `heading` and `climb`, see Start positions. A snapshot turns them into the ECI vectors.
 
 ## Setups (`setups.py`, `vehicle.py`)
 
@@ -89,7 +94,7 @@ Two paths per stage aren't YAML keys: `...stage.N.thrust_scale` multiplies the t
 | `POST /api/setups/{name}/copy` `{to, copy_controllers=false}` | a Setup. Without `copy_controllers`, `fc: x` becomes `build/controllers/<from>/x.so` so both share the code |
 | `POST /api/setups/{name}/delete` | `{}`, moves it to `data/trash`. Refuses links and read only setups |
 | `POST /api/setups/{name}/curve` `{file, text}` | saves `thrust_curves/<file>.csv`, answers its curve entry |
-| `POST /api/check` `{setup, config}` | `{problems, vehicles: [Vehicle]}` for unsaved edits |
+| `POST /api/check` `{setup, config}` | `{problems, vehicles: [Vehicle], starts}` for unsaved edits. `starts` has `{over_ground, inertial}` per rocket, null without an ECI state |
 | `GET /api/setups/{name}/parameters` | `[{path, label, group, unit, value}]`, every number a batch can vary |
 
 Setup: `{name, readonly, version, config, problems, curves: [{file: "thrust_curves/x.csv", points: [[t, F]], problem}],
@@ -131,7 +136,7 @@ Python: `runs.stop_all()`, `runs.build(run, program, setups)`, and `runs.Run` wi
 | `GET /api/setups/{name}/batches` | `[definition]` |
 | `POST /api/setups/{name}/batches` `{definitions}` | saves the list, 403 if the setup is read only |
 | `POST /api/batches/preview` `{setup, definition}` | `{count, columns: [{path, label, unit}], samples: [{path: value}] (first 50), problems: [text], warnings: [text]}` |
-| `POST /api/batches` `{setup, definition, label, together=false}` | the batch's run.json. It shows up in `/api/runs` with `kind: "batch"`. With `together` it is one run with a window instead, see below |
+| `POST /api/batches` `{setup, definition, label, together=false}` | the batch's run.json. It shows up in `/api/runs` with `kind: "batch"`. With `together` all samples fly in one window, see below |
 | `GET /api/batches/{id}/samples` | `batch.json`'s samples |
 
 Stop, label, delete and log use the `/api/runs/{id}` requests.
@@ -146,7 +151,8 @@ Definition:
   "max_time": 600, "export_interval": 1.0, "workers": 3,
   "export_columns": ["t", "altitude", "r"],                              optional, for all rockets. Without it as in the setup
   "results_only": true, "results": ["Max q in ascent"],                  optional, see below. Without results it keeps all of them
-  "variations": [...]
+  "variations": [...],
+  "placement": {"shape": "ring", "radius_km": 500, ...}                  optional, monte_carlo and sweep, see Start positions
 }
 ```
 
@@ -158,11 +164,38 @@ Definition:
 
 Every sample runs headless with `step_delay: 0` and `track_data: true` on all rockets.
 
+### Start positions
+
+`placement` puts the samples on a shape over the Earth. In a Monte Carlo sample n gets point n, a sweep flies all its
+combinations from each of `count` points.
+
+| key | |
+| --- | --- |
+| `shape` | `ring`, `disc`, `random` (`radius_km`), `grid` (`width_km`, `height_km`, `columns`, `turn`), `line` (`length_km`, `turn`) or `globe` |
+| `lat`, `lon`, `altitude` | the center in degrees and the altitude in m. Without them the rocket's own |
+| `heading` | `same`, `inward`, `outward` or `around` |
+| `frame` | `over_ground` or `inertial`: which speed and heading stay the same at another place. Without it inertial from 100 km up |
+| `rocket` | index of the only rocket to place. Without it all move as one formation around the first |
+| `count` | points of a sweep |
+
+It only makes values for the parameters above (`origin_lat` and `origin_lon` for a launch site), so samples, tables and
+flying together treat them like any other. Speed, climb angle and the attitude's angle to the velocity stay the same. A
+rocket without `initial_attitude_q` has the sim's default, `[1, 0, 0, 0]`. An orbit can't be placed.
+
+| request | answer |
+| --- | --- |
+| `POST /api/places` `{config, placement, count, seed}` | for the map: `{problems, start, relative_to, rockets: [{index, name, places: [[lat, lon, heading]]}], others: [{index, name, place}] for the rockets that stay, taken: [paths a variation can't have]}` |
+| `POST /api/start` `{config, rocket, relative_to, changes}` | the rocket's ECI vectors after changing part of its start. `changes` can have `nose`: `forward` or `up` |
+
+`web/coast.js` has the outlines of the map, from Natural Earth (public domain).
+
 ### Flying together
 
-With `together` all samples fly in one sim: `setups.merge_samples` puts the rockets of every sample into one
-`rocket.yaml`, as `<name>_<sample>` with `target_vehicle` renamed to match and a `collision_group` per sample. It is a
-run of kind `run` and records no data, the batch does that. `sim.*` and `imu.*` can't vary, the rockets share them.
+With `together` all samples fly in one sim with a window, in the batch's `together/`: `setups.merge_samples` puts the
+rockets of every sample into one `rocket.yaml`, as `<name>_<sample>` with `target_vehicle` renamed to match and a
+`collision_group` per sample. When it ends, by itself, by closing the window or by a stop, every sample gets its CSVs
+and its `COLLISION` and `CRASH` lines in its own folder, under the original names, so all else treats it like any other
+batch. `sim.*` and `imu.*` can't vary, the rockets share them.
 
 ### Keeping only results
 

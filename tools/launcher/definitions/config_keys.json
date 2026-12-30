@@ -77,6 +77,16 @@
       {"key": "export_columns", "label": "Columns", "type": "columns"}
     ]}
   ],
+  "place": [
+    {"group": "Start", "keys": [
+      {"key": "lat", "label": "Latitude", "type": "number", "unit": "deg", "min": -90, "max": 90},
+      {"key": "lon", "label": "Longitude", "type": "number", "unit": "deg", "min": -180, "max": 180},
+      {"key": "altitude", "label": "Altitude", "type": "number", "unit": "m", "min": 0},
+      {"key": "speed", "label": "Speed", "type": "number", "unit": "m/s", "min": 0},
+      {"key": "heading", "label": "Heading", "type": "number", "unit": "deg", "help": "Clockwise from north"},
+      {"key": "climb", "label": "Climb angle", "type": "number", "unit": "deg", "min": -90, "max": 90}
+    ]}
+  ],
   "stage": [
     {"group": "Body", "keys": [
       {"key": "id", "label": "Id", "type": "integer"},

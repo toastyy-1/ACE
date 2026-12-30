@@ -11,6 +11,7 @@ The first start installs numpy and ruamel.yaml into build/launcher-venv.
 import argparse
 import importlib.util
 import os
+import resource
 import shutil
 import signal
 import subprocess
@@ -68,6 +69,10 @@ def main():
 
     if not has_packages():
         use_venv()
+
+    # one sim that flies all samples of a batch keeps a CSV open per rocket
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    resource.setrlimit(resource.RLIMIT_NOFILE, (max(soft, min(hard, 10240)), hard))
 
     from backend import runs, server
     httpd = server.start(args.port)

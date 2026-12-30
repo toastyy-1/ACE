@@ -14,6 +14,8 @@ const RAD = { rad: 180 / Math.PI, "rad/s": 180 / Math.PI };
 export const isActive = run => ["queued", "building", "running"].includes(run.state);
 export const runUrl = id => `/api/runs/${id.split("/").map(encodeURIComponent).join("/")}`;
 export const analysisLink = run => run.kind === "batch" ? `#analysis/batch/${run.id}` : `#analysis/flight/${run.id}`;
+/** False if there is nothing to analyze: no rocket recorded, or no sample is done. */
+export const hasData = run => run.kind === "batch" ? run.progress?.done > 0 : run.kind === "sample" ? !onlyResults(run) : run.tracked?.length > 0;
 export const runName = run => run.label || `${run.setup}, ${run.id.split("/").at(-1)}`;
 const onlyResults = run => !!run.request?.definition?.results_only; // its flights are deleted
 export const stateClass = state => ({ done: "good", failed: "bad", stopped: "warn" })[state] ?? "";
@@ -396,7 +398,7 @@ export function openRun(root, id) {
     stop.hidden = !isActive(run) || run.kind === "sample";
     again.hidden = isActive(run) || run.kind === "sample" || !run.request;
     analyze.href = analysisLink(run);
-    analyze.hidden = run.kind === "sample" && onlyResults(run);
+    analyze.hidden = !hasData(run);
   }
 
   function build() {

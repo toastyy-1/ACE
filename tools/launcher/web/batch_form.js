@@ -5,6 +5,7 @@ import { store, subscribe } from "./store.js";
 import { form, problemWith } from "./forms.js";
 import { start, shortLabel, sampleValue, sizeText } from "./run_view.js";
 import { bytesPerMinute, BATCH_BYTES } from "./columns.js";
+import { placementPanel, loadPlacement } from "./placement.js";
 
 const KINDS = {
   monte_carlo: ["Monte Carlo", "Everything varies at random at once"],
@@ -34,6 +35,7 @@ const settings = () => {
 
 let definition, cpus = 1, parameters = [], saved = [], selected = "";
 let ui, loaded = "", preview = null, previewNumber = 0, visible = false;
+let placement, taken = new Set();  // the start positions, and the parameters they set
 
 const blank = () => ({ name: "", kind: "monte_carlo", samples: 100, seed: 1, sampling: "latin_hypercube", vary_imu_seed: true, export_interval: 1, workers: Math.max(1, cpus - 1), variations: [] });
 const rockets = () => store.config.rocket?.rockets ?? [];
@@ -59,10 +61,11 @@ function cleanVariation(v, kind) {
 
 /** The definition as the server wants it, without fields of other kinds. */
 function cleaned() {
-  const { samples, seed, sampling, vary_imu_seed, results_only, results, variations, ...rest } = definition;
-  return { ...rest, max_time: rest.max_time ?? store.config.sim?.max_time, ...rest.kind === "monte_carlo" ? { samples, seed, sampling, vary_imu_seed } : {}, ...results_only ? { results_only, results } : {}, variations: variations.map(v => cleanVariation(v, rest.kind)) };
+  const { samples, seed, sampling, vary_imu_seed, results_only, results, variations, placement: _, ...rest } = definition;
+  return { ...rest, max_time: rest.max_time ?? store.config.sim?.max_time, ...rest.kind === "monte_carlo" ? { samples, seed, sampling, vary_imu_seed } : {}, ...results_only ? { results_only, results } : {}, ...isPlaced() ? { placement: placement.cleaned() } : {}, variations: variations.map(v => cleanVariation(v, rest.kind)) };
 }
 
+const isPlaced = () => definition.kind !== "sensitivity" && !!definition.placement.shape;
 const finite = Number.isFinite;
 function variationProblem(v) {
   if (!parameter(v.path)) return "not in this setup";
@@ -143,6 +146,7 @@ function add(items) {
 function addTypical() {
   const percent = { spread: 1, relative: true, distribution: "normal" }, place = { spread: 0.001, relative: false, distribution: "normal" };
   const items = parameters.flatMap(({ path }) => {
+    if (taken.has(path)) return [];
     if (/\.stage\.\d+\.(dry_mass|thrust_scale|burn_time_scale)$/.test(path)) return [[path, percent]];
     const site = path.match(/^rocket\.rockets\.(\d+)\.origin_(lat|lon)$/);
     const rocket = site && store.config.rocket.rockets[site[1]];
@@ -161,7 +165,7 @@ function matches(p, typed) {
 
 function drawPicker(selectFirst = false) {
   const typed = ui.search.value.toLowerCase().split(/[\s,:]+/).filter(Boolean), have = new Set(definition.variations.map(v => v.path));
-  const hits = parameters.filter(p => !have.has(p.path) && matches(p, typed));
+  const hits = parameters.filter(p => !have.has(p.path) && !taken.has(p.path) && matches(p, typed));
   const keep = new Set([...ui.picker.selectedOptions].map(o => o.value));
   ui.picker.replaceChildren(...[...Map.groupBy(hits, p => p.group)].map(([label, items]) => h("optgroup", { label },
     items.map(p => h("option", { value: p.path, title: p.path, selected: keep.has(p.path) }, `${shortLabel(p)}: ${number(nominal(p))} ${p.unit ?? ""}`)))));
@@ -179,6 +183,7 @@ function drawSettings() {
       drawSettings();
       ui.settings.querySelector("[data-key=results_only] input").focus();
     }
+    if (key.key === "samples" || key.key === "seed") placement.draw();
     edited();
   };
   const fields = form(settings(), definition, { onChange, choices: { columns: { rockets, inherit: true }, results: { alone: () => rockets().length < 2 } } });
@@ -192,6 +197,8 @@ function drawKind() {
   ui.typical.title = definition.kind === "sweep" ? "" : "Dry mass, thrust, burn time: 1%\nLaunch position: 0.001 deg (110 m)\nIMU seed";
   drawSettings();
   drawVariations();
+  placement.el.hidden = definition.kind === "sensitivity";
+  placement.rebuild();
 }
 
 function drawSaved() {
@@ -206,7 +213,7 @@ const sorted = d => JSON.stringify(d, (_, v) => v && typeof v === "object" && !A
 const sameAs = other => sorted(cleaned()) === sorted(other);
 
 function use(given) {
-  definition = { ...blank(), ...given, variations: (given.variations ?? []).map(v => variation(v.path, v)) };
+  definition = { ...blank(), ...given, placement: loadPlacement(given.placement), variations: (given.variations ?? []).map(v => variation(v.path, v)) };
   drawKind();
   drawPicker();
   edited();
@@ -228,9 +235,10 @@ async function saveAs(name) {
 }
 const askName = () => saveAs(prompt("Save this definition as:", selected || definition.name || KINDS[definition.kind][0])?.trim());
 
-const isEmpty = () => !definition.variations.length && !(definition.kind === "monte_carlo" && definition.vary_imu_seed);
+const isEmpty = () => !definition.variations.length && !isPlaced() && !(definition.kind === "monte_carlo" && definition.vary_imu_seed);
 const localProblems = () => [
   ...settings().map(k => [k, problemWith(k, definition[k.key])]).filter(([, p]) => p).map(([k, p]) => `${k.label} ${p}.`),
+  ...isPlaced() ? placement.problems() : [],
   ...definition.variations.filter(variationProblem).map(v => `${parameter(v.path)?.label ?? v.path} ${variationProblem(v)}.`),
 ];
 
@@ -327,6 +335,11 @@ export function init(root) {
     problems: h("ul", { className: "plain" }),
     samples: h("table"),
   };
+  placement = placementPanel({
+    get: () => definition.placement, count: () => definition.kind === "sweep" ? definition.placement.count : definition.samples, seed: () => definition.seed, sweep: () => definition.kind === "sweep",
+    onEdit: () => edited(),
+    onAnswer: paths => { if ([...paths].join() !== [...taken].join()) { taken = paths; drawPicker(); } },
+  });
   root.hidden = true;
   root.append(h("div", { className: "single" },
     h("div", {},
@@ -336,6 +349,7 @@ export function init(root) {
         h("div", { className: "panel" }, ui.kinds, ui.settings),
         h("div", { className: "panel parameters" }, h("h2", {}, "Parameters"),
           h("div", { className: "row picker" }, ui.search, ui.add, ui.typical), ui.picker)),
+      placement.el,
       ui.varied = h("div", { className: "panel scroll" }, ui.variations),
       ui.preview = h("div", { className: "panel" }, h("div", { className: "row" }, h("h2", {}, "Samples"), ui.count), h("div", { className: "scroll samples" }, ui.samples))),
     h("div", { className: "panel runbox" }, h("h2", {}, "Run"),

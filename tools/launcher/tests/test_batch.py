@@ -147,25 +147,63 @@ class Batches(TempRoot):
         with self.assertRaises(ApiError):
             runs.delete(f"{record['id']}/0004")
 
-    def test_fly_together(self):
+    def fly_together(self, end="", **changes):
+        """Flies four samples of a docking pair in one fake sim, which ends with `end`. Returns the batch's record."""
         rocket = self.root / "config" / self.setup("pair") / "rocket.yaml"
         chaser = rocket.read_text().replace("rockets:\n", "").replace("name: one", "name: two\n    target_vehicle: one")
         rocket.write_text(rocket.read_text() + chaser)
-        shutil.copy2(self.root / "program-headless", self.root / "program")
-        definition = sweep({"path": FUEL, "values": [400, 500]}, {"path": SCALE, "values": [1, 2]})
+        (self.root / "program").write_text("""#!/bin/sh
+for name in $(sed -n 's/.*- name: //p' config/pair/rocket.yaml); do printf 't,altitude\\n0,1\\n1,%s\\n' "1${name##*_}" > data/$name.csv; done
+echo "COLLISION at t = 0.50 s: two_0003 hit one_0003 at 5.0 m/s"
+echo "CRASH at t = 0.70 s: two_0004 hit the ground at 9.0 m/s"
+""" + end)
+        (self.root / "program").chmod(0o755)
+        definition = sweep({"path": FUEL, "values": [400, 500]}, {"path": SCALE, "values": [1, 2]}, **changes)
         post = {"setup": "pair", "definition": definition, "together": True}
-        record = self.wait(batch.post_batch(Request({}, {}, post))["id"])
-        self.assertEqual((record["kind"], record["program"], record["state"], record["tracked"]), ("run", "raylib", "done", []))
+        record = batch.post_batch(Request({}, {}, post))
         self.assertEqual(record["request"], post)
-        folder = layout.RUNS / record["id"] / "config/pair"
-        rockets = setups.read_config(folder)["rocket"]["rockets"]
+        if end.startswith("sleep"):
+            self.wait_for(lambda: any("CRASH" in text for text in self.texts(record["id"])))
+            runs.stop(record["id"])
+        return self.wait(record["id"])
+
+    def test_fly_together(self):
+        record = self.fly_together()
+        self.assertEqual((record["kind"], record["program"], record["state"], record["rockets"]), ("batch", "raylib", "done", ["one", "two"]))
+        folder = layout.RUNS / record["id"]
+        merged = setups.read_config(folder / "together/config/pair")
+        self.assertNotIn("step_delay", merged["sim"])
+        rockets = merged["rocket"]["rockets"]
         self.assertEqual([(r["name"], r.get("target_vehicle"), r["collision_group"], r["stage"][0]["fuel_mass"]) for r in rockets], [
             ("one_0001", None, 0, 400), ("two_0001", "one_0001", 0, 500), ("one_0002", None, 1, 400), ("two_0002", "one_0002", 1, 500),
             ("one_0003", None, 2, 500), ("two_0003", "one_0003", 2, 500), ("one_0004", None, 3, 500), ("two_0004", "one_0004", 3, 500)])
-        thrust = [(folder / r["stage"][0]["thrust_curve"]).read_text().split(",")[-1].strip() for r in rockets[::2]]
+        thrust = [(folder / "together/config/pair" / r["stage"][0]["thrust_curve"]).read_text().split(",")[-1].strip() for r in rockets[::2]]
         self.assertEqual([float(t) for t in thrust], [1000, 2000, 1000, 2000])
+
+        # from here on it is like any other batch
+        self.assertEqual([(s["state"], s["message"]) for s in self.samples(record["id"])], [
+            ("done", ""), ("done", ""), ("done", "COLLISION at t = 0.50 s: two hit one at 5.0 m/s"), ("done", "CRASH at t = 0.70 s: two hit the ground at 9.0 m/s")])
+        table = analysis.make_table(analysis.load_batch(record["id"]), "two")
+        self.assertEqual((table["stats"]["Max altitude"]["min"], table["stats"]["Max altitude"]["max"]), (10001, 10004))
+        self.assertEqual(analysis.find_hit(folder / "0003", "pair", "one", "two")["t"], 0.5)
+        self.assertIsNone(analysis.find_hit(folder / "0004", "pair", "one", "two"))
+        self.assertIn("name: two\n", self.config(record["id"], "0004", "pair"))
         with self.assertRaisesRegex(ApiError, "can't vary"):
-            batch.start_together("pair", monte_carlo(vary_imu_seed=True))
+            batch.start("pair", monte_carlo(vary_imu_seed=True), together=True)
+
+    def test_fly_together_can_end_early(self):
+        for end, state, samples, message in (("sleep 30", "stopped", "done", ""), ("exit 3", "failed", "failed", "exit code 3")):
+            record = self.fly_together(end)
+            self.assertEqual((record["state"], self.states(record["id"])), (state, [samples] * 4))
+            self.assertIn(message, self.samples(record["id"])[0]["message"])
+            self.assertEqual(record["progress"]["done"], 4)
+            shutil.rmtree(self.root / "config/pair")
+
+    def test_fly_together_can_keep_only_results(self):
+        record = self.fly_together(results_only=True, results=["Max altitude"])
+        self.assertEqual(self.states(record["id"]), ["done"] * 4)
+        self.assertEqual(analysis.make_table(analysis.load_batch(record["id"]), "one")["stats"]["Max altitude"]["max"], 10004)
+        self.assertEqual(list((layout.RUNS / record["id"]).glob("*/data/*")), [])
 
     def test_csvs_are_packed_and_exported(self):
         self.setup("good")

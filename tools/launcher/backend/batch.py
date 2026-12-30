@@ -9,10 +9,11 @@ import statistics
 import time
 import zlib
 from concurrent.futures import ThreadPoolExecutor, wait
+from functools import partial
 
 import numpy as np
 
-from . import analysis, columns, csvdata, layout, runs, setups
+from . import analysis, columns, csvdata, layout, places, runs, setups
 from .layout import ApiError, check_name, read_json, run_dir, write_json, write_text
 
 KINDS = {"monte_carlo": "Monte Carlo", "sweep": "Sweep", "sensitivity": "Sensitivity study"}
@@ -24,6 +25,7 @@ LARGE_BATCH = 5e9      # bytes, more than this gets a warning
 LOG_EVERY = 10.0       # seconds between progress lines
 NAMED = 4              # results listed in a warning
 IMU_SEED = "imu.seed"
+SAMPLE_HIT = re.compile(r"_(\d{4}) hit ")  # in a line of the sim that flew all samples
 
 # ---------------------------------------------------------------------------
 # parameters
@@ -40,7 +42,8 @@ def read_limits():
     schema = read_json(layout.DEFINITIONS / "config_keys.json", {})
     prefixes = {"sim": "sim.", "imu": "imu.", "rocket": "rocket.rockets.*.", "stage": "rocket.rockets.*.stage.*."}
     limits = {}
-    for section, prefix in prefixes.items():
+    sections = [*prefixes.items(), *(("place", f"{prefixes['rocket']}start_{relative_to}.") for relative_to in places.FRAMES)]
+    for section, prefix in sections:
         for key in (key for group in schema.get(section, []) for key in group["keys"]):
             limits[prefix + key["key"] + (".*" if key["type"] == "vector" else "")] = key
     for scale in ("thrust_scale", "burn_time_scale"):
@@ -103,7 +106,7 @@ def monte_carlo(definition, variations, nominals):
     if definition.get("vary_imu_seed"):
         rng = np.random.default_rng([seed, zlib.crc32(IMU_SEED.encode())])
         columns[IMU_SEED] = [int(n) for n in rng.integers(1, 2**31 - 1, count)]
-    return [dict(zip(columns, row)) for row in zip(*columns.values())]
+    return [dict(zip(columns, row)) for row in zip(*columns.values())] if columns else [{} for _ in range(count)]
 
 
 def sweep_values(variation):
@@ -132,6 +135,14 @@ def sensitivity(definition, variations, nominals):
 GENERATORS = {"monte_carlo": monte_carlo, "sweep": sweep, "sensitivity": sensitivity}
 
 
+def place_samples(definition, config, samples):
+    """Puts every sample of a Monte Carlo on its own point of the shape. A sweep flies all of its samples from every point."""
+    placement, alone = definition["placement"], definition["kind"] == "monte_carlo"
+    found = places.generate(placement, config, len(samples) if alone else placement["count"], definition.get("seed", 1))
+    points = [{path: tidy(path, float(v)) for path, v in zip(found, row)} for row in zip(*found.values())]
+    return [{**point, **sample} for point, sample in zip(points, samples)] if alone else [{**p, **s} for p in points for s in samples]
+
+
 # ---------------------------------------------------------------------------
 # checks
 # ---------------------------------------------------------------------------
@@ -155,11 +166,24 @@ def check_variation(kind, variation, name):
     return []
 
 
+def check_placement(definition, config):
+    """What is wrong with the start positions, as texts."""
+    placement = definition.get("placement")
+    if placement is None:
+        return []
+    if definition["kind"] == "sensitivity":
+        return ["A sensitivity study can't spread the start positions"]
+    problems = places.check(placement, config)
+    if definition["kind"] == "sweep" and not problems and (type(placement.get("count")) is not int or not 1 <= placement["count"] <= MAX_SAMPLES):
+        problems.append(f"The number of start positions has to be from 1 to {MAX_SAMPLES}")
+    return problems
+
+
 def sample_count(definition, variations):
     if definition["kind"] == "monte_carlo":
         return definition["samples"]
     if definition["kind"] == "sweep":
-        return math.prod(len(sweep_values(v)) for v in variations)
+        return math.prod(len(sweep_values(v)) for v in variations) * (definition.get("placement") or {}).get("count", 1)
     return 1 + 2 * len(variations)
 
 
@@ -182,7 +206,7 @@ def kept_results(definition, config, defs):
     return analysis.choose_results(defs, definition.get("results"), len(config["rocket"].get("rockets") or []) < 2)
 
 
-def check(definition, known):
+def check(definition, known, config):
     """What keeps a batch from starting, as texts. `known` is {path: parameter}."""
     kind = definition.get("kind")
     if kind not in KINDS:
@@ -210,10 +234,13 @@ def check(definition, known):
     if not isinstance(definition.get("workers", 1), int) or definition.get("workers", 1) < 1:
         problems.append("At least 1 sample has to run at a time")
 
+    placement, wrong_places = definition.get("placement"), check_placement(definition, config)
+    problems += wrong_places
+    placed = places.taken(places.generate(placement, config, 1)) if placement and not wrong_places else ()
     variations = definition.get("variations")
     if not isinstance(variations, list) or not all(isinstance(v, dict) for v in variations):
         return [*problems, "The variations have to be a list"]
-    if not variations and not (kind == "monte_carlo" and definition.get("vary_imu_seed")):
+    if not variations and not placement and not (kind == "monte_carlo" and definition.get("vary_imu_seed")):
         problems.append("Add at least one parameter to vary")
     seen = {IMU_SEED: "the IMU seed option"} if kind == "monte_carlo" and definition.get("vary_imu_seed") else {}
     for variation in variations:
@@ -222,6 +249,8 @@ def check(definition, known):
             problems.append(f"{path} is not a number in this setup" if path else "Choose a parameter for every variation")
             continue
         name = known[path]["label"]
+        if path in placed:
+            problems.append(f"{name} is set by the start positions")
         if path in seen:
             problems.append(f"{name} is varied by {seen[path]}" if path == IMU_SEED and seen[path] else f"{name} is in the list twice")
         seen[path] = None
@@ -271,13 +300,15 @@ def plan(setup, definition):
     config = setups.load_config(check_name(setup))
     known = {p["path"]: p for p in setups.parameters(setup)}
     known.setdefault(IMU_SEED, {"path": IMU_SEED, "label": "IMU random seed", "unit": "", "value": 94058})
-    problems = check(definition, known)
+    problems = check(definition, known, config)
     if not problems and (kept := kept_results(definition, config, analysis.definitions())) and not analysis.result_texts(kept):
         problems.append("These results need two rockets")
     samples, warnings, columns = [], [], []
     if not problems:
         nominals = {v["path"]: known[v["path"]]["value"] for v in definition["variations"]}
         samples = GENERATORS[definition["kind"]](definition, definition["variations"], nominals)
+        if definition.get("placement"):
+            samples = place_samples(definition, config, samples)
         warnings = find_warnings(definition, samples, config, known)
         columns = [{"path": p, "label": known[p]["label"], "unit": known[p].get("unit") or ""} for p in samples[0]]
     return {"config": config, "columns": columns, "samples": samples, "problems": problems, "warnings": warnings}
@@ -297,41 +328,29 @@ def fixed_values(definition, config, export_columns):
     return values
 
 
-def start(setup, definition, label=""):
-    """Starts a batch in the background and returns its record."""
+def start(setup, definition, label="", together=False):
+    """Starts a batch in the background and returns its record. With together all samples fly in one sim with a window."""
     planned = plan(setup, definition)
-    if planned["problems"]:
-        raise ApiError(". ".join(planned["problems"]))
+    problems = planned["problems"]
+    if together and (shared := [c["label"] for c in planned["columns"] if not c["path"].startswith("rocket.")]):
+        problems = [f"Rockets that fly together share these, so they can't vary: {', '.join(shared)}"]
+    if problems:
+        raise ApiError(". ".join(problems))
     defs, export_columns = analysis.definitions(), definition.get("export_columns")
     kept = kept_results(definition, planned["config"], defs)
     if kept:  # the sim only writes what they need, which saves most of the time
         export_columns = sorted({"t"}.union(*map(defs.needs, analysis.result_texts(kept))))
     fixed = fixed_values(definition, planned["config"], export_columns)
-    run, config = runs.create("batch", setup, "headless", fixed, label or definition.get("name") or "")
-    run.update(request={"setup": setup, "definition": definition})
+    if together:
+        del fixed["sim.step_delay"]  # it sets how fast the window plays
+    run, config = runs.create("batch", setup, "raylib" if together else "headless", fixed, label or definition.get("name") or "")
+    run.update(request={"setup": setup, "definition": definition, "together": together})
     samples = [{"id": f"{n:04}", "values": values, "state": "queued", "exit_code": None, "message": ""}
                for n, values in enumerate(planned["samples"], 1)]
     run.update(progress={"done": 0, "total": len(samples)})
     batch = Batch(run, definition, samples, config, kept, defs)
     batch.save()
     runs.in_background(run, batch.work)
-    return dict(run.record)
-
-
-def start_together(setup, definition, label=""):
-    """Flies every sample in one sim with a window, as a single run. Returns its record."""
-    planned = plan(setup, definition)
-    problems = planned["problems"]
-    if shared := [c["label"] for c in planned["columns"] if not c["path"].startswith("rocket.")]:
-        problems = [f"Rockets that fly together share these, so they can't vary: {', '.join(shared)}"]
-    if problems:
-        raise ApiError(". ".join(problems))
-    values = {"sim.max_time": definition["max_time"]}
-    for i in range(len(planned["config"]["rocket"]["rockets"])):
-        values[f"rocket.rockets.{i}.track_data"] = False
-    run, config = runs.create("run", setup, "raylib", values, label or definition.get("name") or "", planned["samples"])
-    run.update(request={"setup": setup, "definition": definition, "together": True})
-    runs.in_background(run, runs.build_and_fly, "raylib", config)
     return dict(run.record)
 
 
@@ -355,7 +374,7 @@ class Batch:
 
     def copy_programs(self):
         """Gives the batch its own program and controllers, so a build in the meantime can't change them halfway."""
-        program = self.run.folder / runs.PROGRAMS["headless"]
+        program = self.run.folder / runs.PROGRAMS[self.run.record["program"]]
         shutil.copy2(layout.ROOT / program.name, program)
         libraries = self.run.folder / "build"
         libraries.unlink()  # the link to the repo's build/
@@ -367,11 +386,9 @@ class Batch:
         libraries.mkdir(exist_ok=True)
         return program
 
-    def fly_sample(self, program, sample):
-        """Runs one sample from start to end."""
+    def new_flight(self, sample):
+        """The folder and Run of one sample."""
         run = self.run
-        if run.stopping.is_set():
-            return
         folder = run.folder / sample["id"]
         folder.mkdir()
         # from the batch's own copy, so later edits of the setup don't reach it
@@ -380,16 +397,56 @@ class Batch:
         runs.link_repo(folder, run.folder / "build")
         record = {**run.record, "id": f"{run.id}/{sample['id']}", "kind": "sample", "label": "", "state": "queued", "started": time.time()}
         record.pop("progress")
-        flight = runs.Run(folder, record, SAMPLE_LOG_LINES)
+        return runs.Run(folder, record, SAMPLE_LOG_LINES)
+
+    def fly_sample(self, program, sample):
+        """Runs one sample from start to end."""
+        run = self.run
+        if run.stopping.is_set():
+            return
+        flight = self.new_flight(sample)
         if run.stopping.is_set():
             flight.stopping.set()  # stopped between the first check and now
         sample["state"] = "running"
         self.changed = True
-        runs.fly(flight, program, folder)
+        runs.fly(flight, program, flight.folder)
+        self.land(sample, flight)
+
+    def fly_together(self, program):
+        """Flies all samples in one sim. Returns what sorts one sample's part of it into its own folder."""
+        run, setup = self.run, self.run.record["setup"]
+        folder = run.folder / "together"
+        setups.snapshot(setup, folder / "config" / setup, {}, source_dir=run.folder / "config" / setup, samples=[s["values"] for s in self.samples])
+        runs.link_repo(folder, run.folder / "build")
+        for sample in self.samples:
+            sample["state"] = "running"
+        self.save()
+        code = run.execute([program, setup], folder, "sim", terminal=True)
+        events = {}
+        for text in run.log.find("sim", "event"):
+            if found := SAMPLE_HIT.search(text):
+                events.setdefault(found[1], []).append(text.replace(f"_{found[1]} ", " "))
+        return partial(self.sort_sample, folder / "data", code, events)
+
+    def sort_sample(self, data, code, events, sample):
+        """Gives a sample its files and events, as if it had flown alone."""
+        if code is None:
+            return  # stopped before the sim started
+        flight, end = self.new_flight(sample), f"_{sample['id']}.csv"
+        for file in data.glob(f"*{end}"):
+            file.rename(flight.folder / "data" / f"{file.name.removesuffix(end)}.csv")
+        flight.log.add("sim", *events.get(sample["id"], []))
+        # what flew before a stop is as good as with the window closed
+        ok = code == 0 or self.run.stopping.is_set()
+        flight.finish("done" if ok else "failed", runs.exit_message(flight.log if ok else self.run.log, 0 if ok else code), code)
+        self.land(sample, flight)
+
+    def land(self, sample, flight):
+        """Takes over how a flight ended, and keeps what the batch wants of it."""
         ended = {key: flight.record[key] for key in ("state", "exit_code", "message")}
         if ended["state"] == "done":
             try:
-                self.store(sample, folder / "data")
+                self.store(sample, flight.folder / "data")
             except csvdata.Stopped:
                 ended["state"] = "stopped"
         sample.update(ended)
@@ -420,9 +477,9 @@ class Batch:
             except OSError as e:
                 self.run.log.add("launcher", f"kept {file.relative_to(self.run.folder)}: {e.strerror}")
 
-    def try_sample(self, program, sample):
+    def try_sample(self, fly, sample):
         try:
-            self.fly_sample(program, sample)
+            fly(sample)
         except Exception as e:
             sample.update(state="failed", message=f"{type(e).__name__}: {e}")
         if sample["state"] == "failed":
@@ -449,14 +506,16 @@ class Batch:
     def fly_all(self):
         """Builds once, then flies the samples `workers` at a time. Returns the batch's (state, message)."""
         run, total, workers = self.run, len(self.samples), self.definition.get("workers", 1)
-        if failure := runs.prepare(run, "headless", self.config):
+        if failure := runs.prepare(run, run.record["program"], self.config):
             return failure
         program = self.copy_programs()
         run.update(state="running")
-        run.log.add("launcher", f"flying {total} samples, {workers} at a time")
+        together = run.record["request"]["together"]
+        run.log.add("launcher", f"flying {total} samples, {'together' if together else f'{workers} at a time'}")
         started = time.monotonic()
+        fly = self.fly_together(program) if together else partial(self.fly_sample, program)
         with ThreadPoolExecutor(workers) as pool:
-            self.watch([pool.submit(self.try_sample, program, sample) for sample in self.samples], started)
+            self.watch([pool.submit(self.try_sample, fly, sample) for sample in self.samples], started)
         failed = self.count("failed")
         message = f"{failed} of {total} samples failed" if failed else ""
         if run.stopping.is_set():
@@ -512,8 +571,7 @@ def post_preview(request):
 
 def post_batch(request):
     body = request.body
-    fly = start_together if body.get("together") else start
-    return fly(body.get("setup"), body.get("definition"), body.get("label") or "")
+    return start(body.get("setup"), body.get("definition"), body.get("label") or "", bool(body.get("together")))
 
 
 def get_samples(request):

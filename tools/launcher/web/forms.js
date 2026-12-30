@@ -95,6 +95,12 @@ export function field(key, target, options = {}) {
   });
   for (const b of boxes) b.disabled = !!options.readonly;
   show();
+  /** Sets the value from outside. The box the user is typing in keeps its text. */
+  el.write = v => {
+    setPath(target, key.key, v);
+    boxes.forEach((b, i) => { if (b !== document.activeElement) { const x = Array.isArray(v) ? v[i] : v; b.value = Number.isNaN(x) ? "" : text(x); } });
+    show();
+  };
   return el;
 }
 

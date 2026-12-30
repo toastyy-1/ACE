@@ -282,7 +282,7 @@ def check_label(label):
     return " ".join(label.split())[:200]
 
 
-def create(kind, setup, program, values, label, samples=None):
+def create(kind, setup, program, values, label):
     """Makes the folder of a run or batch with its config snapshot. Returns (Run, config)."""
     if closing.is_set():
         raise ApiError("the launcher is closing", 409)
@@ -292,7 +292,7 @@ def create(kind, setup, program, values, label, samples=None):
         raise ApiError("values has to be {path: value}")
     folder = new_run_dir(setup)
     try:
-        config = setups.snapshot(setup, folder / "config" / setup, values, samples=samples)
+        config = setups.snapshot(setup, folder / "config" / setup, values)
         link_repo(folder)
         return Run(folder, new_record(folder.name, kind, setup, label, program, config)), config
     except BaseException:

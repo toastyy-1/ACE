@@ -380,12 +380,139 @@ class Pages(unittest.TestCase):
         self.wait(lambda: "Random seed" in self.find("#message").text)
         self.field("Vary the IMU seed").click()
         self.click("Fly together")
-        self.wait(lambda: "finished" in self.find(".log").text)
+        self.wait(lambda: "3 of 3" in self.find("#sim").text and self.visible(".runview tbody tr") == 3)
         run = self.newest_run()
-        self.assertEqual((run["kind"], run["program"], len(run["rockets"])), ("run", "raylib", 6))
-        self.assertIn("target_vehicle: rocket_2_0003", (self.root / "data/runs" / run["id"] / "config/dock/rocket.yaml").read_text())
+        self.assertEqual((run["kind"], run["program"], run["rockets"]), ("batch", "raylib", ["rocket_1", "rocket_2"]))
+        self.assertIn("target_vehicle: rocket_2_0003", (self.root / "data/runs" / run["id"] / "together/config/dock/rocket.yaml").read_text())
+        self.click("Open in analysis")
+        self.wait(lambda: "3 of 3 samples" in self.find("#analysis").text)
+        self.wait(lambda: self.visible("#analysis .batch canvas") >= 2)
+        self.open(f"sim/runs/{run['id']}")
         self.click("Run again")
         self.wait(lambda: self.newest_run()["id"] != run["id"] and self.newest_run()["request"]["together"])
+
+    def start_in_the_air(self, name):
+        """A copy of the example that starts at a position and velocity."""
+        self.duplicate_example(name)
+        Select(self.field("Start from")).select_by_visible_text("Position and velocity")
+        self.wait(lambda: self.field("Latitude").get_attribute("value") == "0")
+        for label, value in (("Latitude", 48.5), ("Longitude", -5), ("Altitude", 3000), ("Speed", 250), ("Heading", 90), ("Climb angle", 5)):
+            self.type(self.field(label), value)
+        Select(self.field("Nose")).select_by_visible_text("Along the velocity")
+        self.click("Save", "#setupbar")
+        self.wait(lambda: not self.browser.find_element(By.ID, "save").is_enabled() and "eci_position_m: [4212" in self.yaml(name))
+
+    def test_start_fields(self):
+        self.start_in_the_air("air")
+        text = self.yaml("air")
+        self.assertIn("start_in_eci: true", text)
+        x, y, z = map(float, re.search(r"eci_position_m: \[(.*)\]", text)[1].split(", "))
+        self.assertAlmostEqual((x * x + y * y + z * z) ** 0.5, 6378137 + 3000, 3)
+        self.open("rockets")
+        self.wait(lambda: self.field("Speed").get_attribute("value") == "250")
+        self.assertEqual([self.field(k).get_attribute("value") for k in ("Latitude", "Longitude", "Altitude", "Heading", "Climb angle", "Nose")], ["48.5", "-5", "3000", "90", "5", "forward"])
+        Select(self.field("Relative to")).select_by_visible_text("inertial space")
+        self.assertGreater(float(self.field("Speed").get_attribute("value")), 500)  # the ground's own speed on top
+        # the vectors show the same state, and edits of them come back
+        self.find(".group details summary").click()
+        x = self.find(".group details input")
+        self.assertEqual(x.get_attribute("value"), re.search(r"eci_position_m: \[([^,]*)", text)[1])
+        self.type(x, 9e6)
+        self.wait(lambda: float(self.field("Altitude").get_attribute("value")) > 2e6)
+
+    def test_ring_of_starts(self):
+        self.start_in_the_air("ring")
+        self.open("sim/batch")
+        self.field("Vary the IMU seed").click()
+        self.type(self.field("Samples"), 8)
+        self.type(self.field("Stop at"), 100)
+        self.assertFalse(self.visible(".globe"))
+        self.click("Ring", ".shapes")
+        self.wait(lambda: self.field("Center latitude").get_attribute("placeholder") == "48.5")
+        self.type(self.field("Radius"), 500)
+        self.type(self.field("Altitude"), 10000)
+        Select(self.field("Heading")).select_by_visible_text("To the center")
+        self.wait(lambda: self.browser.find_elements(By.XPATH, "//button[.='Start 8 runs' and not(@disabled)]"))
+
+        # click the map to move the center, then drag the handle on the ring
+        canvas = self.find(".globe canvas")
+        mouse = webdriver.ActionChains(self.browser)
+        mouse.move_to_element_with_offset(canvas, 40, -40).click().perform()
+        lat = self.wait(lambda: float(self.field("Center latitude").get_attribute("value")))
+        self.assertGreater(lat, 48.6)
+        self.assertGreater(float(self.field("Center longitude").get_attribute("value")), -5)
+        self.click("Fit", ".globe")
+        edge = self.browser.execute_script("return Math.min(arguments[0].clientWidth, arguments[0].clientHeight) / 2 * 0.6", canvas)
+        webdriver.ActionChains(self.browser).move_to_element_with_offset(canvas, round(edge), 0).click_and_hold().move_by_offset(-round(edge / 2), 0).release().perform()
+        radius = self.wait(lambda: (r := float(self.field("Radius").get_attribute("value"))) != 500 and r)
+        self.assertAlmostEqual(radius, 250, delta=15)
+
+        self.type(self.find("#sim .parameters input"), "latitude")
+        self.assertNotIn("start over ground", self.find(".parameters select").text)  # the ring sets it
+        self.open("sim/batch")  # the draft keeps the shape
+        self.wait(lambda: float(self.field("Radius").get_attribute("value")) == radius)
+        self.click("Start 8 runs")
+        self.wait(lambda: "8 of 8" in self.find("#sim").text)
+        run = self.newest_run()
+        starts = [re.search(r"eci_position_m: \[(.*)\]", f.read_text())[1] for f in (self.root / "data/runs" / run["id"]).glob("0*/config/ring/rocket.yaml")]
+        self.assertEqual(len(set(starts)), 8)
+        for start in starts:
+            self.assertAlmostEqual(sum(float(v) ** 2 for v in start.split(", ")) ** 0.5, 6378137 + 10000, 2)
+        self.click("Open in analysis")
+        self.wait(lambda: "8 of 8 samples" in self.find("#analysis").text)
+        self.assertIn("Start over ground: Latitude", self.find("#analysis .batch table").text)
+
+    def test_ring_of_launch_sites(self):
+        self.duplicate_example("pads")
+        self.open("sim/batch")
+        self.find(".kinds input[value=sweep]").click()
+        self.type(self.field("Stop at"), 100)
+        self.click("Grid", ".shapes")
+        self.type(self.field("Positions"), 6)
+        self.assertEqual([e.text for e in self.browser.find_elements(By.CSS_SELECTOR, ".placement .key > label")],
+                         ["Positions", "Center latitude", "Center longitude", "Width", "Height", "Turned by", "Columns"])
+        self.click("Start 6 runs")
+        self.wait(lambda: "6 of 6" in self.find("#sim").text)
+
+    def test_ring_around_another_rocket(self):
+        self.start_in_the_air("hunt")
+        self.click("Duplicate", ".stagehead")
+        self.type(self.field("Latitude"), 49.5)
+        self.click("Save", "#setupbar")
+        self.wait(lambda: not self.browser.find_element(By.ID, "save").is_enabled())
+        self.open("sim/batch")
+        self.click("Ring", ".shapes")
+        Select(self.field("Rocket")).select_by_visible_text("rocket_1")
+        self.wait(lambda: self.field("Center latitude").get_attribute("placeholder") == "48.5")
+        # rocket_2 is a degree, 111.3 km, north of the center, which is the farthest thing in view
+        canvas = self.find(".globe canvas")
+        up = self.browser.execute_script("return Math.min(arguments[0].clientWidth, arguments[0].clientHeight) / 2 * 0.6", canvas)
+        def click():
+            webdriver.ActionChains(self.browser).move_to_element_with_offset(canvas, 0, -round(up)).click().perform()
+            return self.field("Center latitude").get_attribute("value") == "49.5"
+        self.wait(click)
+
+    def test_an_orbit_is_not_placed(self):
+        self.duplicate_example("orbiter")
+        Select(self.field("Start from")).select_by_visible_text("Orbit")
+        self.click("Save", "#setupbar")
+        self.wait(lambda: "start_in_orbit: true" in self.yaml("orbiter"))
+        self.open("sim/batch")
+        self.click("Ring", ".shapes")
+        self.wait(lambda: self.visible(".placement a") and not self.visible(".placement .key, .globe"))
+        self.click("rocket_1 starts in an orbit", ".placement")
+        self.wait(lambda: self.visible(".rocketlist"))
+
+    def test_no_link_without_data(self):
+        self.duplicate_example("silent")
+        self.open("sim/run")
+        Select(self.find(".runbox select")).select_by_value("headless")
+        self.click("Run", ".runbox")
+        self.wait(lambda: "finished" in self.find(".log").text)
+        self.assertNotIn("Open in analysis", self.find(".runview").find_element(By.XPATH, "..").text)
+        self.open("sim/runs")
+        row = self.wait(lambda: next(r for r in self.browser.find_elements(By.CSS_SELECTOR, "#sim tbody tr") if r.is_displayed() and "silent" in r.text))
+        self.assertNotIn("Analysis", row.text)
 
     def test_theme(self):
         theme = lambda: self.browser.execute_script("return document.documentElement.dataset.theme")

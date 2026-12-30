@@ -9,7 +9,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import columns, layout, vehicle
+from . import columns, layout, places, vehicle
 from .checks import (controller_names, curve_files, curve_of, default_ephemeris, facts_of, find_problems, get, parse_curve, read_curve,
                      read_text, rocket_name, rockets_of, schema, section_keys, sections, stage_list)
 from .layout import ApiError, check_name, write_text
@@ -247,6 +247,8 @@ def parameters(name):
         if section == "stage" and item.get("thrust_curve"):
             for scale, label in zip(SCALES, ("Thrust scale", "Burn time scale")):
                 found.append({"path": f"{path}.{scale}", "label": f"{who}: {label}", "group": who, "unit": "", "value": 1.0})
+        if section == "rocket":
+            found += places.parameters(path, who, item, config["sim"])
     return found
 
 
@@ -315,6 +317,8 @@ def snapshot(name, dest_dir, values, source_dir=None, samples=None):
 
     used, copied = curve_files(config), set()
     for i, rocket in enumerate(rockets_of(config)):
+        if isinstance(rocket, dict):
+            places.apply(rocket, config["sim"])
         if isinstance(rocket, dict) and isinstance(rocket.get("fc"), str) and "/" in rocket["fc"]:
             rocket["fc"] = from_run_folder(rocket["fc"])
         if isinstance(rocket, dict) and rocket.get("export_columns") and columns.is_list(rocket["export_columns"]):
@@ -412,6 +416,7 @@ def check(name, config):
     curves = {f: curve_of(source.folder, f, source.curves) for f in curve_files(config)}
     points = {f: found for f, (found, problem) in curves.items() if not problem}  # the sim drops a bad curve too
     return {"problems": find_problems(config, name, source.curves),
+            "starts": [places.describe(r, config["sim"]) for r in rockets_of(config)],
             "vehicles": [vehicle.describe(r, points, rocket_name(r, i) if isinstance(r, dict) else "") for i, r in enumerate(rockets_of(config))]}
 
 
