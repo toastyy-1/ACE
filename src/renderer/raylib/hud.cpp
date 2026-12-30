@@ -1,5 +1,6 @@
 #include "hud.hpp"
 #include "theme.hpp"
+#include "../proximity.hpp"
 #include "../text.hpp"
 #include <algorithm>
 #include <cctype>
@@ -106,6 +107,7 @@ void DisplayHud::Draw(const HudFrame& hud, const HudView& v) {
         events(hud, v);
         profile(hud, v);
         gimbal(hud, v);
+        target(hud, v);
     }
     if (hud.show_fins) fins(hud, v);
     corner(hud, v);
@@ -188,7 +190,7 @@ void DisplayHud::flightData(const HudFrame& hud) const {
     gap();
     row("LAT",   fmt("%.4f° %c", std::fabs(hud.lat_deg), hud.lat_deg >= 0 ? 'N' : 'S'));
     row("LON",   fmt("%.4f° %c", std::fabs(hud.lon_deg), hud.lon_deg >= 0 ? 'E' : 'W'));
-    row("TGT",   fmt("%.1f KM", hud.target_range_km), theme::kRoute);
+    if (!hud.has_target_vehicle) row("TGT", fmt("%.1f KM", hud.target_range_km), theme::kRoute);
     gap();
     row("ECEF X", fmt("%+.3f KM", hud.pos_km.x));
     row("ECEF Y", fmt("%+.3f KM", hud.pos_km.y));
@@ -346,6 +348,51 @@ void DisplayHud::fins(const HudFrame& hud, const HudView& v) const {
         Text(val, right - width(val, kVal), ty, kVal, theme::kPrimary);
         ty += kRow;
     }
+}
+
+void DisplayHud::target(const HudFrame& hud, const HudView& v) const {
+    if (!hud.target) return;
+    const HudTarget& t = *hud.target;
+    const std::vector<TargetRow> rows = targetRows(t);
+    const int w = kSideW, x = v.width - kMargin - 2 * w - 12, y = kMargin + 74;
+    const int dial = 212, text = 40 + (int)rows.size() * kRow + kInset;
+
+    // The dial goes first when it would run into the fins below.
+    int bottom = v.height - kKeysH - kMargin;
+    if (hud.show_fins && !hud.delta_deg.empty()) bottom -= 40 + (int)hud.delta_deg.size() * kRow + kInset + 12;
+    const bool showDial = t.docking && y + text + dial <= bottom;
+    box(x, y, w, text + (showDial ? dial : 0), "TARGET");
+    Text(t.label.c_str(), x + w - kInset - width(t.label.c_str(), kCap), y + 8, kCap, theme::kPrimary);
+
+    int ty = y + 40;
+    for (const TargetRow& r : rows) {
+        Text(r.caption, x + kInset, ty + kVal - kCap, kCap, theme::kSelect);
+        Text(r.value.c_str(), x + w - kInset - width(r.value.c_str(), kVal), ty, kVal,
+             r.caution ? theme::kCaution : theme::kPrimary);
+        ty += kRow;
+    }
+    if (!showDial) return;
+
+    // Which way to go, on the same body axes as the gimbal: the diamond is the
+    // target's docking axis, the cross is where the nose should point.
+    const int   cx = x + w / 2, cy = ty + 14 + 84;
+    const float r = 84.0f;
+    DrawLine(cx - (int)r, cy, cx + (int)r, cy, rl(theme::kBorder));
+    DrawLine(cx, cy - (int)r, cx, cy + (int)r, rl(theme::kBorder));
+    DrawCircleLines(cx, cy, r * 0.5f, rl(theme::kBorder));
+    DrawCircleLines(cx, cy, r, rl(theme::kPrimary));
+
+    const double offR   = t.offset < 1.0 ? 1.0 : t.offset < 10.0 ? 10.0 : t.offset < 100.0 ? 100.0 : 1000.0;
+    const double alignR = t.align_deg < 5.0 ? 5.0 : t.align_deg < 20.0 ? 20.0 : 180.0;
+    const char* os = fmt("%.0f M", offR);
+    const char* as = fmt("%.0f°", alignR);
+    Text(os, x + kInset, cy + (int)r - 8, kCap, theme::kActive);
+    Text(as, x + w - kInset - width(as, kCap), cy + (int)r - 8, kCap, theme::kRoute);
+
+    const float ax = cx + r * (float)(t.align_x_deg / alignR), ay = cy - r * (float)(t.align_y_deg / alignR);
+    DrawLineV({ ax - 8, ay }, { ax + 8, ay }, rl(theme::kRoute));
+    DrawLineV({ ax, ay - 8 }, { ax, ay + 8 }, rl(theme::kRoute));
+    diamond(cx + r * (float)std::clamp(t.offset_x / offR, -1.0, 1.0), cy - r * (float)std::clamp(t.offset_y / offR, -1.0, 1.0), 7.0f, theme::kActive);
 }
 
 void DisplayHud::softKeys(const HudFrame& hud, const HudView& v) const {

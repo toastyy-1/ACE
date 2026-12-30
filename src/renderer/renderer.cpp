@@ -1,5 +1,6 @@
 #include "renderer.hpp"
 #include "hud_data.hpp"
+#include "proximity.hpp"
 #include "rocket_frame.hpp"
 #include "../sim/inc/config.hpp"
 #include <algorithm>
@@ -18,6 +19,8 @@ Renderer::Renderer(RenderBackend& backend, SimBridge& bridge, const std::string&
         std::fclose(f);
         have_ephem_ = ephem_.load(cfg.ephemeris, cfg.epoch);
     }
+    for (const RocketEntry& r : load_rocket_config(setup_dir + "/rocket.yaml"))
+        if (!r.target_vehicle.empty()) target_vehicle_[r.name] = r.target_vehicle;
 }
 
 Renderer::~Renderer() { backend_.Shutdown(); }
@@ -108,6 +111,7 @@ void Renderer::drawFrame(double dt) {
     backend_.End3D();
 
     HudFrame hud = buildHud(s);
+    addTarget(s, hud);
     for (size_t i = 0; i < std::size(toggles_); ++i) hud.toggles.push_back({ (int)i + 1, toggles_[i].name, toggles_[i].on });
     hud.show_telemetry = toggles_[kTelemetry].on;
     hud.show_labels    = toggles_[kLabels].on;
@@ -115,6 +119,20 @@ void Renderer::drawFrame(double dt) {
     hud.view_name      = camera_.Name();
     if (!backend_.DrawHud(hud)) drawBasicHud(backend_, hud);
     backend_.EndFrame();
+}
+
+void Renderer::addTarget(const Scene& s, HudFrame& hud) const {
+    if (s.rockets.empty()) return;
+    const RocketSnapshot& r = s.rockets[s.primary];
+    const auto it = target_vehicle_.find(r.name);
+    if (it == target_vehicle_.end()) return;
+    hud.has_target_vehicle = true;
+    for (const RocketSnapshot& o : s.rockets) {
+        if (o.name != it->second || o.exploded || r.exploded) continue;
+        hud.target = measureTarget(r, o);
+        hud.target->label = s.log.Of(o).label;
+        return;
+    }
 }
 
 void Renderer::drawSky(const Scene& s) const {

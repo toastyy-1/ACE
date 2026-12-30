@@ -4,6 +4,7 @@
 #include "render_types.hpp"
 #include "rmath.hpp"
 #include "../types.hpp"
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -103,6 +104,23 @@ struct HudRocket {
     bool   lifted;           // has left the pad (or never sat on one)
 };
 
+// The selected rocket against its target vehicle, SI units unless noted.
+struct HudTarget {
+    std::string label;
+    double range = 0;                          // between the hulls
+    double closing = 0, drift = 0;             // speed toward it, and sideways
+    double along = 0, cross = 0, radial = 0;   // our place in its orbital frame: ahead, right, up
+    double miss = 0, t_ca = -1;                // gap at the next closest approach, seconds until then (-1 = none)
+
+    bool   docking = false;                    // the docking values below are set
+    double align_deg = 0, align_x_deg = 0, align_y_deg = 0;   // turn needed, toward body +X / +Y
+    double offset = 0, offset_x = 0, offset_y = 0;            // shift needed, toward body +X / +Y
+    double rate_dps = 0;                       // relative rotation rate
+
+    bool   distant = false;                    // the orbit values below are set
+    double phase_deg = 0, dalt = 0, dplane_deg = 0;
+};
+
 // Everything the HUD shows, gathered once per frame after the 3D pass. A
 // backend that draws its own HUD (RenderBackend::DrawHud) gets this in place
 // of the renderer's default panels.
@@ -126,6 +144,9 @@ struct HudFrame {
     Vec3   rates_dps{};               // body roll / pitch / yaw rates
     std::vector<double> delta_deg;    // deflection of each fin without cant, empty if the active stage has none that move
     double delta_max_deg = 0;
+
+    bool has_target_vehicle = false;
+    std::optional<HudTarget> target;  // empty without a target vehicle, or once either is lost
 
     const FlightRecord* record = nullptr;   // its events and flight profile
     const char* view_name = "";             // camera mode

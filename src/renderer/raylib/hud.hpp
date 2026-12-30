@@ -23,7 +23,7 @@ struct HudView {
 
 // The raylib build's HUD, laid out like an aircraft multifunction display:
 // boxed data blocks (cyan captions, white values), bar gauges, gimbal
-// and fin indicators, a flight profile, a log of events, and soft-key labels along the
+// and fin indicators, a target panel for docking, a flight profile, a log of events, and soft-key labels along the
 // bottom edge.
 class DisplayHud {
 public:
@@ -46,6 +46,7 @@ private:
     void profile(const HudFrame& hud, const HudView& v) const;
     void gimbal(const HudFrame& hud, const HudView& v) const;
     void fins(const HudFrame& hud, const HudView& v) const;
+    void target(const HudFrame& hud, const HudView& v) const;
     void softKeys(const HudFrame& hud, const HudView& v) const;
     void corner(const HudFrame& hud, const HudView& v);
     void markers(const HudFrame& hud, const HudView& v) const;

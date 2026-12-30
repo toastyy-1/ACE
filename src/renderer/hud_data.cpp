@@ -1,4 +1,5 @@
 #include "hud_data.hpp"
+#include "proximity.hpp"
 #include "rocket_frame.hpp"
 #include "text.hpp"
 #include <algorithm>
@@ -92,6 +93,10 @@ void drawBasicHud(RenderBackend& b, const HudFrame& hud) {
             rows.push_back({ "FINS", "", kSkyBlue });
             for (size_t i = 0; i < hud.delta_deg.size(); ++i)
                 rows.push_back({ fmt("Fin %zu", i), fmt("%+8.2f deg", hud.delta_deg[i]), kWhite });
+        }
+        if (hud.target) {
+            rows.push_back({ fmt("TARGET %s", hud.target->label.c_str()), "", kSkyBlue });
+            for (const TargetRow& t : targetRows(*hud.target)) rows.push_back({ t.caption, t.value, t.caution ? kOrange : kWhite });
         }
         const int fs = 16, lh = 18, panelW = 340;
         int h = 20;

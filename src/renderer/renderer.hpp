@@ -10,6 +10,8 @@
 #include "sim_bridge.hpp"
 #include "trails.hpp"
 #include "trajectory.hpp"
+#include <string>
+#include <unordered_map>
 
 namespace renderer {
 
@@ -30,6 +32,7 @@ private:
     void drawSky(const Scene& s) const;
     void drawEarth(const Scene& s) const;
     void drawRockets(const Scene& s) const;
+    void addTarget(const Scene& s, HudFrame& hud) const;
 
     RenderBackend& backend_;
     SimBridge&     bridge_;
@@ -46,6 +49,8 @@ private:
     std::vector<RocketSnapshot> rockets_;   // this frame, ECEF
     int primary_    = 0;                    // index of the selected rocket
     int primary_id_ = -1;                   // its id, so the selection survives removals
+
+    std::unordered_map<std::string, std::string> target_vehicle_;   // by rocket name, from the config
 
     // Its own copy, so the sun and moon show even with their gravity off.
     Ephemeris ephem_;
