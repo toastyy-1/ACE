@@ -19,7 +19,7 @@ FILES = ("sim", "rocket", "imu")
 CURVES = "thrust_curves"
 SCALES = ("thrust_scale", "burn_time_scale")
 MAX_SOURCES = 32  # every batch has a frozen folder of its own
-NOT_VARIED = {"id", "step_delay", "max_time", "export_interval"}
+NOT_VARIED = {"id", "collision_group", "step_delay", "max_time", "export_interval"}
 
 _lock = threading.RLock()
 _sources = {}  # {folder: (file times, Source)}
@@ -282,10 +282,27 @@ def default_list(path):
     return list(key.get("default", [0.0] * key.get("size", 0)))
 
 
-def snapshot(name, dest_dir, values, source_dir=None):
+def merge_samples(config, samples):
+    """The rockets of every sample in one list. Only rockets of the same sample can hit each other."""
+    rockets, groups = [], {}
+    for n, values in enumerate(samples, 1):
+        own = copy.deepcopy(config)
+        for path, value in values.items():
+            set_value(own, path, value)
+        for i, rocket in enumerate(rockets_of(own)):
+            rocket["name"] = f"{rocket_name(rocket, i)}_{n:04}"
+            if rocket.get("target_vehicle"):
+                rocket["target_vehicle"] = f"{rocket['target_vehicle']}_{n:04}"
+            rocket["collision_group"] = groups.setdefault((n, rocket.get("collision_group", 0)), len(groups))
+            rockets.append(rocket)
+    return rockets
+
+
+def snapshot(name, dest_dir, values, source_dir=None, samples=None):
     """Writes the setup to dest_dir with {path: value} applied and returns that config.
 
     source_dir is a folder to read instead of config/<name>, such as a batch's frozen copy.
+    samples is a list of more {path: value}, whose rockets then all fly in this one config.
     """
     source = valid(load_folder(Path(source_dir)) if source_dir else load(name))
     config = copy.deepcopy(source.data)
@@ -293,6 +310,8 @@ def snapshot(name, dest_dir, values, source_dir=None):
     (dest / CURVES).mkdir(parents=True, exist_ok=True)
     for path, value in values.items():
         set_value(config, path, value)
+    if samples:
+        config["rocket"]["rockets"] = merge_samples(config, samples)
 
     used, copied = curve_files(config), set()
     for i, rocket in enumerate(rockets_of(config)):

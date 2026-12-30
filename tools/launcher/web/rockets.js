@@ -2,7 +2,7 @@
 
 import { h, api, attempt, debounce, getPath, setPath, number } from "./ui.js";
 import { store, subscribe, changed } from "./store.js";
-import { field, applies, problemWith } from "./forms.js";
+import { field, select, applies, problemWith } from "./forms.js";
 import { drawVehicle, isThin } from "./vehicle_view.js";
 import { curveName, curvePlot, editCurve } from "./curve_editor.js";
 
@@ -153,6 +153,36 @@ function renderList() {
   $.up.disabled = none || chosen === 0;
   $.down.disabled = none || chosen === last;
   $.remove.disabled = none || last === 0;
+}
+
+// ---- docking pairs ----
+
+function setTarget(r, target) {
+  const order = Object.keys(r);
+  setPath(r, "target_vehicle", target);
+  keepOrder(r, order);
+}
+
+/** One row per rocket with a target vehicle: which one docks, and with what. */
+function renderPairs() {
+  const nth = controls($.pairs).indexOf(document.activeElement);
+  const named = rockets().filter(r => r.name), free = named.filter(r => !r.target_vehicle), locked = readonly();
+  const edit = fn => { fn(); changed(); render(); checkNow(); };
+  const names = list => list.map(r => ({ value: r.name, label: r.name }));
+  // a new pair starts with rockets that aren't in one yet
+  const [next, other] = new Set([...free.filter(r => !named.some(q => q.target_vehicle === r.name)), ...free, ...named]);
+  $.pairs.replaceChildren(
+    h("div", { className: "row listhead" }, h("h2", {}, "Docking"), button("Add", "Add docking pair", () => edit(() => setTarget(next, other.name)), !free.length)),
+    ...named.filter(r => r.target_vehicle).map(r => {
+      const target = r.target_vehicle;
+      const chaser = select(names(named.filter(q => q === r || !q.target_vehicle && q.name !== target)), r.name);
+      const docksWith = select(names(named.filter(q => q !== r)), target);
+      Object.assign(chaser, { ariaLabel: "Docking vehicle", disabled: locked, onchange: () => edit(() => { setTarget(r, undefined); setTarget(named.find(q => q.name === chaser.value), target); }) });
+      Object.assign(docksWith, { ariaLabel: "Target vehicle", disabled: locked, onchange: () => edit(() => setTarget(r, docksWith.value)) });
+      return h("div", { className: "pair" }, chaser, h("span", { className: "dim" }, "→"), docksWith, button("×", "Remove docking pair", () => edit(() => setTarget(r, undefined))));
+    }));
+  $.pairs.hidden = named.length < 2;
+  if (nth >= 0) controls($.pairs)[nth]?.focus();
 }
 
 // ---- form ----
@@ -384,6 +414,7 @@ function renderStats() {
 
 function renderResult() {
   renderList();
+  renderPairs();
   renderPicture();
   renderProblems();
   renderStats();
@@ -426,6 +457,7 @@ export function init(root) {
   $.up = button("↑", "Move up", () => moveRocket(-1));
   $.down = button("↓", "Move down", () => moveRocket(1));
   $.remove = button("Remove", "Remove rocket", removeRocket);
+  $.pairs = h("div", { className: "pairs" });
   $.body = h("div");
   $.stages = h("div");
   $.edit = h("div", { className: "edit" }, $.body, $.stages);
@@ -436,7 +468,7 @@ export function init(root) {
   $.stats = h("div", { className: "stats" });
   root.replaceChildren(h("div", { className: "rockets" },
     h("aside", { className: "list" },
-      h("div", { className: "row listhead" }, h("h2", {}, "Rockets"), $.add), $.list),
+      h("div", { className: "row listhead" }, h("h2", {}, "Rockets"), $.add), $.list, $.pairs),
     $.edit,
     h("aside", { className: "look" }, h("div", {}, $.picture, $.stretchrow, $.problems), $.stats)));
 
@@ -447,7 +479,7 @@ export function init(root) {
       setupName = store.setup.name;
     }
     if (!visible()) return;
-    if (what === "config") { live.forEach(fn => fn()); renderList(); checkSoon(); }
+    if (what === "config") { live.forEach(fn => fn()); renderList(); renderPairs(); checkSoon(); }
     else if (what === "setup") choose(chosen);
     else { render(); checkNow(); }
   });

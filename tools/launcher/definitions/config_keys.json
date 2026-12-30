@@ -68,7 +68,8 @@
     {"group": "Target", "keys": [
       {"key": "target_lat", "label": "Target latitude", "type": "number", "unit": "deg", "default": 0.0, "min": -90, "max": 90},
       {"key": "target_lon", "label": "Target longitude", "type": "number", "unit": "deg", "default": 0.0, "min": -180, "max": 180},
-      {"key": "target_vehicle", "label": "Target vehicle", "type": "vehicle"}
+      {"key": "target_vehicle", "label": "Target vehicle", "type": "vehicle"},
+      {"key": "collision_group", "label": "Collision group", "type": "integer", "default": 0, "help": "Only rockets in the same group can hit each other"}
     ]},
     {"group": "Data export", "keys": [
       {"key": "track_data", "label": "Export flight data", "type": "bool", "default": false},

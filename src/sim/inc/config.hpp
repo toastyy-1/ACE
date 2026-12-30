@@ -23,6 +23,7 @@ struct RocketEntry {
     Vec3 body_rates{0, 0, 0};  // inertial angular velocity inbody frame
     double target_lat = 0.0, target_lon = 0.0;
     std::string target_vehicle; 
+    int collision_group = 0;
     RocketProps props;
 };
 

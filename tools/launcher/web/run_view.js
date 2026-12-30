@@ -382,7 +382,7 @@ export function openRun(root, id) {
   const place = h("div", { className: "runview" });
   root.replaceChildren(h("div", { className: "panel" }, h("div", { className: "row" }, title, state, time, stop, again, analyze, parent, about), message), place);
 
-  function runAgain() { start(run.kind === "batch" ? "/api/batches" : "/api/runs", { ...run.request, label: run.label ?? "" }); }
+  function runAgain() { start(run.request.definition ? "/api/batches" : "/api/runs", { ...run.request, label: run.label ?? "" }); }
 
   function header() {
     setText(title, runName(run));

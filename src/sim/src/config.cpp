@@ -206,6 +206,7 @@ std::vector<RocketEntry> load_rocket_config(const std::string& path) {
             rocket.target_lat = value_or(rn, "target_lat", 0.0);
             rocket.target_lon = value_or(rn, "target_lon", 0.0);
             rocket.target_vehicle = value_or(rn, "target_vehicle", std::string());
+            rocket.collision_group = value_or(rn, "collision_group", 0);
 
             rocket.start_in_orbit = value_or(rn, "start_in_orbit", false);
             rocket.orbit.semi_major_axis = value_or(rn, "semi_major_axis_km", 0.0);

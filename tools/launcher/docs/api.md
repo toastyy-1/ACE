@@ -104,7 +104,7 @@ marks: [{kind: "cm"|"cm_empty"|"gimbal", stage, x, label}], stats: [{label, valu
 stages: [{id, stats: [{label, value, unit}]}]}`.
 
 Python functions for the other modules:
-`setups.load_config(name) -> config`, `setups.snapshot(name, dest_dir, values, source_dir=None) -> config` (writes the setup's YAML
+`setups.load_config(name) -> config`, `setups.snapshot(name, dest_dir, values, source_dir=None, samples=None) -> config` (writes the setup's YAML
 files and curves to `dest_dir` with `{path: value}` applied, a value of `None` removes the key;
 `source_dir` reads a frozen copy instead of the setup, for batches),
 `setups.controllers_needed(config, name) -> set of setup names whose controllers have to be built`.
@@ -131,7 +131,7 @@ Python: `runs.stop_all()`, `runs.build(run, program, setups)`, and `runs.Run` wi
 | `GET /api/setups/{name}/batches` | `[definition]` |
 | `POST /api/setups/{name}/batches` `{definitions}` | saves the list, 403 if the setup is read only |
 | `POST /api/batches/preview` `{setup, definition}` | `{count, columns: [{path, label, unit}], samples: [{path: value}] (first 50), problems: [text], warnings: [text]}` |
-| `POST /api/batches` `{setup, definition, label}` | the batch's run.json. It shows up in `/api/runs` with `kind: "batch"` |
+| `POST /api/batches` `{setup, definition, label, together=false}` | the batch's run.json. It shows up in `/api/runs` with `kind: "batch"`. With `together` it is one run with a window instead, see below |
 | `GET /api/batches/{id}/samples` | `batch.json`'s samples |
 
 Stop, label, delete and log use the `/api/runs/{id}` requests.
@@ -157,6 +157,12 @@ Definition:
 | `sensitivity` | `{path, spread, relative}` | the nominal, then every path at minus and plus spread with the rest nominal |
 
 Every sample runs headless with `step_delay: 0` and `track_data: true` on all rockets.
+
+### Flying together
+
+With `together` all samples fly in one sim: `setups.merge_samples` puts the rockets of every sample into one
+`rocket.yaml`, as `<name>_<sample>` with `target_vehicle` renamed to match and a `collision_group` per sample. It is a
+run of kind `run` and records no data, the batch does that. `sim.*` and `imu.*` can't vary, the rockets share them.
 
 ### Keeping only results
 

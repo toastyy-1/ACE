@@ -257,7 +257,7 @@ const fetchPreview = debounce(async () => {
 
 function drawPreview() {
   const problems = [...localProblems(), ...preview?.problems ?? []];
-  ui.start.disabled = !preview || problems.length > 0;
+  ui.start.disabled = ui.together.disabled = !preview || problems.length > 0;
   const unsaved = store.dirty && !store.setup.readonly, count = preview?.count ?? 0;
   ui.start.textContent = `${unsaved ? "Save and start" : "Start"}${count ? ` ${count} runs` : ""}`;
   ui.problems.replaceChildren(...problems.map(t => h("li", { className: "bad" }, t)), ...(preview?.warnings ?? []).map(t => h("li", { className: "warn" }, t)));
@@ -321,6 +321,8 @@ export function init(root) {
       await start("/api/batches", { setup: store.setup.name, definition: cleaned(), label: ui.label.value.trim() || definition.name });
       drawPreview();
     }, { className: "primary" }),
+    together: button("Fly together", () => start("/api/batches", { setup: store.setup.name, definition: cleaned(), label: ui.label.value.trim() || definition.name, together: true }),
+      { title: "Every sample in one window" }),
     count: h("span", { className: "dim small" }),
     problems: h("ul", { className: "plain" }),
     samples: h("table"),
@@ -337,7 +339,7 @@ export function init(root) {
       ui.varied = h("div", { className: "panel scroll" }, ui.variations),
       ui.preview = h("div", { className: "panel" }, h("div", { className: "row" }, h("h2", {}, "Samples"), ui.count), h("div", { className: "scroll samples" }, ui.samples))),
     h("div", { className: "panel runbox" }, h("h2", {}, "Run"),
-      h("label", { className: "line" }, h("span", {}, "Label"), ui.label), h("div", { className: "row" }, ui.start), ui.problems)));
+      h("label", { className: "line" }, h("span", {}, "Label"), ui.label), h("div", { className: "row" }, ui.start, ui.together), ui.problems)));
 
   subscribe(what => {
     if (!visible) return;

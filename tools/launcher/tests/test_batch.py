@@ -1,8 +1,9 @@
+import shutil
 import statistics
 import time
 from unittest import mock
 
-from backend import analysis, batch, csvdata, layout, runs
+from backend import analysis, batch, csvdata, layout, runs, setups
 from backend.layout import ApiError
 from backend.server import Request, clean
 from tests.test_runs import TempRoot
@@ -145,6 +146,26 @@ class Batches(TempRoot):
         self.assertEqual([r["id"] for r in runs.list_runs()], [record["id"]])
         with self.assertRaises(ApiError):
             runs.delete(f"{record['id']}/0004")
+
+    def test_fly_together(self):
+        rocket = self.root / "config" / self.setup("pair") / "rocket.yaml"
+        chaser = rocket.read_text().replace("rockets:\n", "").replace("name: one", "name: two\n    target_vehicle: one")
+        rocket.write_text(rocket.read_text() + chaser)
+        shutil.copy2(self.root / "program-headless", self.root / "program")
+        definition = sweep({"path": FUEL, "values": [400, 500]}, {"path": SCALE, "values": [1, 2]})
+        post = {"setup": "pair", "definition": definition, "together": True}
+        record = self.wait(batch.post_batch(Request({}, {}, post))["id"])
+        self.assertEqual((record["kind"], record["program"], record["state"], record["tracked"]), ("run", "raylib", "done", []))
+        self.assertEqual(record["request"], post)
+        folder = layout.RUNS / record["id"] / "config/pair"
+        rockets = setups.read_config(folder)["rocket"]["rockets"]
+        self.assertEqual([(r["name"], r.get("target_vehicle"), r["collision_group"], r["stage"][0]["fuel_mass"]) for r in rockets], [
+            ("one_0001", None, 0, 400), ("two_0001", "one_0001", 0, 500), ("one_0002", None, 1, 400), ("two_0002", "one_0002", 1, 500),
+            ("one_0003", None, 2, 500), ("two_0003", "one_0003", 2, 500), ("one_0004", None, 3, 500), ("two_0004", "one_0004", 3, 500)])
+        thrust = [(folder / r["stage"][0]["thrust_curve"]).read_text().split(",")[-1].strip() for r in rockets[::2]]
+        self.assertEqual([float(t) for t in thrust], [1000, 2000, 1000, 2000])
+        with self.assertRaisesRegex(ApiError, "can't vary"):
+            batch.start_together("pair", monte_carlo(vary_imu_seed=True))
 
     def test_csvs_are_packed_and_exported(self):
         self.setup("good")

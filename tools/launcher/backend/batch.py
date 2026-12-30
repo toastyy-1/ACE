@@ -318,6 +318,23 @@ def start(setup, definition, label=""):
     return dict(run.record)
 
 
+def start_together(setup, definition, label=""):
+    """Flies every sample in one sim with a window, as a single run. Returns its record."""
+    planned = plan(setup, definition)
+    problems = planned["problems"]
+    if shared := [c["label"] for c in planned["columns"] if not c["path"].startswith("rocket.")]:
+        problems = [f"Rockets that fly together share these, so they can't vary: {', '.join(shared)}"]
+    if problems:
+        raise ApiError(". ".join(problems))
+    values = {"sim.max_time": definition["max_time"]}
+    for i in range(len(planned["config"]["rocket"]["rockets"])):
+        values[f"rocket.rockets.{i}.track_data"] = False
+    run, config = runs.create("run", setup, "raylib", values, label or definition.get("name") or "", planned["samples"])
+    run.update(request={"setup": setup, "definition": definition, "together": True})
+    runs.in_background(run, runs.build_and_fly, "raylib", config)
+    return dict(run.record)
+
+
 class Batch:
     """A batch that is running."""
 
@@ -495,7 +512,8 @@ def post_preview(request):
 
 def post_batch(request):
     body = request.body
-    return start(body.get("setup"), body.get("definition"), body.get("label") or "")
+    fly = start_together if body.get("together") else start
+    return fly(body.get("setup"), body.get("definition"), body.get("label") or "")
 
 
 def get_samples(request):

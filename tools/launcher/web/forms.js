@@ -30,7 +30,7 @@ export function problemWith(key, v) {
   return "";
 }
 
-const select = (options, value) => {
+export const select = (options, value) => {
   const el = h("select", {}, options.map(o => typeof o === "string" ? h("option", { value: o }, o) : h("option", { value: o.value, disabled: !!o.disabled }, o.label)));
   const known = [...el.options].some(o => o.value === value);
   if (!known) el.append(h("option", { value }, `${value} (not found)`));

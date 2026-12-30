@@ -92,8 +92,9 @@ class Pages(unittest.TestCase):
         for name in ("src", "build"):
             (cls.root / name).mkdir()
         (cls.root / "Makefile").write_text("all headless controllers:\n\t@echo make $@\n")
-        (cls.root / "program-headless").write_text(SIM)
-        (cls.root / "program-headless").chmod(0o755)
+        for name in ("program", "program-headless"):
+            (cls.root / name).write_text(SIM)
+            (cls.root / name).chmod(0o755)
 
         launcher = subprocess.Popen([sys.executable, TOOL / "launcher.py", "--no-window", "--port", "0"], stdout=subprocess.PIPE, text=True,
                                     env={**os.environ, "ACE_ROOT": str(cls.root)})
@@ -356,6 +357,35 @@ class Pages(unittest.TestCase):
         self.assertFalse(list((self.root / "data/runs" / self.newest_run()["id"]).glob("0*/data/*")))
         self.open("analysis/flight")
         self.assertNotIn("lean", self.find("#analysis .flight").text)
+
+    def test_docking_pairs_fly_together(self):
+        self.duplicate_example("dock")
+        self.assertFalse(self.visible(".pairs"))
+        self.click("Duplicate", ".stagehead")
+        self.click("Add", ".pairs")
+        chaser, target = self.browser.find_elements(By.CSS_SELECTOR, ".pair select")
+        self.assertEqual([Select(e).first_selected_option.text for e in (chaser, target)], ["rocket_1", "rocket_2"])
+        self.assertEqual(self.field("Target vehicle").get_attribute("value"), "")  # of rocket_2, which is open
+        self.find(".pair button").click()
+        self.wait(lambda: not self.visible(".pair"))
+        self.click("Add", ".pairs")
+        self.click("Save", "#setupbar")
+        self.wait(lambda: self.yaml("dock").count("\n    target_vehicle: rocket_2") == 1)
+
+        self.open("sim/batch")
+        self.click("Add typical set")
+        self.type(self.field("Samples"), 3)
+        self.type(self.field("Stop at"), 100)
+        self.click("Fly together")
+        self.wait(lambda: "Random seed" in self.find("#message").text)
+        self.field("Vary the IMU seed").click()
+        self.click("Fly together")
+        self.wait(lambda: "finished" in self.find(".log").text)
+        run = self.newest_run()
+        self.assertEqual((run["kind"], run["program"], len(run["rockets"])), ("run", "raylib", 6))
+        self.assertIn("target_vehicle: rocket_2_0003", (self.root / "data/runs" / run["id"] / "config/dock/rocket.yaml").read_text())
+        self.click("Run again")
+        self.wait(lambda: self.newest_run()["id"] != run["id"] and self.newest_run()["request"]["together"])
 
     def test_theme(self):
         theme = lambda: self.browser.execute_script("return document.documentElement.dataset.theme")

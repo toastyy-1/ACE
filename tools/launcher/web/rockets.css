@@ -12,6 +12,10 @@
 .rocketlist a[aria-current] { border-color: var(--accent); background: var(--surface); }
 .rocketlist a > * { display: block; overflow-wrap: anywhere; }
 .rocketlist a > :last-child > span { display: inline; }
+.pairs { margin-top: 20px; }
+.pair { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 6px; align-items: center; margin-top: 8px; }
+.pair select { min-width: 0; }
+.pair select:first-child { grid-column: 1 / -1; }
 .listhead { justify-content: space-between; }
 .listhead h2, .rockets .stagehead h2 { margin: 0; }
 

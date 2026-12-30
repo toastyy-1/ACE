@@ -94,6 +94,7 @@ namespace sim {
                                      rocket.props, rocket.track_data, rocket.export_interval, rocket.export_columns,
                                      rocket.start_in_orbit, rocket.orbit, rocket.start_in_eci, rocket.eci_position, rocket.eci_velocity, rocket.attitude, rocket.body_rates, moon_gravity, sun_gravity, drag, &ephem, imu);
             rocket_list.back().set_target_vehicle(rocket.target_vehicle);
+            rocket_list.back().set_collision_group(rocket.collision_group);
             rocket_list.back().set_flight_controller(fc_sim_connector::load(rocket.fc, setup_dir));
         }
 

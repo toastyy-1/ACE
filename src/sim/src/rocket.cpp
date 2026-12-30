@@ -169,6 +169,8 @@ double Rocket::rocket_body_length() const {
  * @return if the two capsule hulls colided
  */
 bool Rocket::hits(const Rocket& subject, double dt) const {
+    if (subject.collision_group != collision_group) return false;
+
     Vec3 dr = subject.r - r;
     Vec3 dv = subject.v - v;
 
