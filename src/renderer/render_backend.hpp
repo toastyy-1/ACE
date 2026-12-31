@@ -67,6 +67,9 @@ public:
     // shaders and renders the supplied domain frame however it likes).
     virtual void DrawRocket(const RocketFrame& f) = 0;
     virtual void DrawEarth(const EarthFrame& f) = 0;
+    // Optional: called before Begin3D while anything is exploding, for the light and
+    // blast waves on the rest of the scene.
+    virtual void SetExplosions(const ExplosionFrame& /*f*/) {}
     // Optional: wreckage and fireballs, drawn after the rockets.
     virtual void DrawExplosions(const ExplosionFrame& /*f*/) {}
     // Optional: the sun and moon, drawn before the Earth.

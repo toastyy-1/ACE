@@ -2,6 +2,7 @@
 
 #include "../mesh.hpp"
 #include "../rmath.hpp"
+#include "../scene.hpp"
 #include <cstddef>
 #include <cstdint>
 #include <vector>
@@ -16,8 +17,7 @@
 //
 // Resources and state go through rlgl; the only raw GL calls are the few GL 1.1
 // entry points rlgl doesn't wrap (line draws and 32-bit index draws), which
-// every platform's GL library exports. wire.cpp must not pull in raylib.h: on
-// Windows the GL header needs windows.h, which clashes with it.
+// every platform's GL library exports. They come from gl.hpp.
 
 namespace renderer::wire {
 
@@ -43,6 +43,29 @@ void     DestroyIndices(unsigned ebo);
 // splits a quad (so a flat cap shows its rim, not its fan).
 std::vector<uint32_t> FeatureEdges(const Mesh& m);
 
+// Shared shader source: the log depth every program must write to fit into the scene
+// (metres in), and the light of burning gas on a surface.
+inline constexpr const char* kDepthGlsl = R"(
+float logDepth(float d) { return log2(1.0 + d)*(1.0/log2(1.0 + 1e12)); }
+)";
+inline constexpr const char* kFireLightGlsl = R"(
+uniform vec4 lampAt[8];      // xyz: centre (view), w: size
+uniform vec3 lampColor[8];
+uniform int lamps;
+vec3 firelight(vec3 p, vec3 n) {
+    vec3 sum = vec3(0.0);
+    for (int i = 0; i < lamps; ++i) {
+        vec3 to = lampAt[i].xyz - p;
+        float d2 = dot(to, to), s2 = lampAt[i].w*lampAt[i].w;
+        sum += lampColor[i]*(s2/(d2 + 0.5*s2)*max(0.75*dot(n, to)/sqrt(d2 + 1e-12) + 0.25, 0.0));
+    }
+    return sum;
+}
+)";
+inline constexpr int kMaxLamps = 8;
+int  SendLamps(unsigned program, const std::vector<ExplosionFrame::Light>& lights);   // returns how many
+void SetMatrix(int loc, const RMat4& m);
+
 // Per-draw colouring.
 struct Shading {
     RColor tint = kWhite;       // multiplies the vertex colour
@@ -58,10 +81,7 @@ struct Shading {
     // dim to `night` of their colour. 0 = unlit.
     RVec3  light { 0, 1, 0 };
     float  night = 0.0f;
-    // Burning gas, on a unit sphere: the surface boils, and `heat` runs from 1 (white
-    // hot) to 0 (smoke lit by `light`). Ignores every colour above but the alphas.
-    bool   burn = false;
-    float  seed = 0.0f;         // shape of the billow, change it slowly to animate
+    float  gain = 1.0f;         // brightness of the tint, over 1 glows (see glow.hpp)
 };
 
 class Pipeline {
@@ -83,12 +103,20 @@ public:
     // The mesh's outline. Blend mode and depth writes are left to the caller.
     void Edges(const GpuMesh& m, const RMat4& model, const Shading& s);
     // Transient view-space line list (pairs), streamed to the GPU.
-    void Lines(const LineVertex* v, size_t count);
+    void Lines(const LineVertex* v, size_t count, float gain = 1.0f);
+
+    // The light and blast waves on everything drawn until the next call, null for none.
+    void SetExplosions(const ExplosionFrame* f);
+
+    // Call before drawing with another program, so the next draw here sets its state again.
+    void Pause() { use(Mode::None); }
+    const RMat4& ViewProj() const { return viewProj_; }
 
 private:
     enum class Mode { None, Fill, Edges, Lines };
     void use(Mode m);
     void setMatrices(const RMat4& model);
+    void setLamps(int n);
     void setShading(const Shading& s, const float* fill);
 
     // Streamed lines go to a different buffer each frame, so a frame never
@@ -100,13 +128,14 @@ private:
 
     unsigned prog_ = 0;
     int locMvp_ = -1, locModel_ = -1, locTint_ = -1, locFill_ = -1,
-        locHeat_ = -1, locGraze_ = -1, locLight_ = -1, locBurn_ = -1;
+        locHeat_ = -1, locGraze_ = -1, locLight_ = -1, locLamps_ = -1;
+    int lamps_ = 0, lampsSent_ = 0;
 
     Mode  mode_ = Mode::None;
     RMat4 viewProj_ = rmath::identity();
     float bg_[4] = { 0, 0, 0, 1 };
     // Last uniform values sent, so unchanged ones aren't re-sent every draw.
-    float tint_[4] = {}, fill_[4] = {}, heat_[4] = {}, graze_[4] = {}, light_[4] = {}, burn_[4] = {};
+    float tint_[4] = {}, fill_[4] = {}, heat_[4] = {}, graze_[4] = {}, light_[4] = {};
 };
 
 }

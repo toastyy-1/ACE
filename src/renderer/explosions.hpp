@@ -1,6 +1,7 @@
 #pragma once
 
 #include "scene_context.hpp"
+#include <cmath>
 #include <random>
 #include <vector>
 
@@ -8,11 +9,13 @@
 // the dead rocket as if nothing happened, so from the moment of the explosion the
 // renderer follows this wreck instead.
 //
-// The hull breaks into its own panels, nose, bell and fins. Two rockets that hit
-// each other trade momentum: a slow bump leaves one shared cloud, a fast one lets
-// both clouds carry on nearly along their old paths. Air stops the gas, feeds the
-// smoke and carries the shock wave; in vacuum everything just keeps going.
+// The hull breaks into its own panels, nose, bell and fins. Two rockets that hit each
+// other trade momentum: a slow bump leaves one shared cloud that carries on with their
+// combined momentum, a fast one throws each rocket's fire and wreckage on along its own
+// path, and the lighter rocket is swept along by the heavier. Air stops the gas, feeds
+// the smoke and carries the shock wave; in vacuum everything just keeps going.
 //
+// Billows, smoke and wreckage are moved here. Sparks fly by formula on the GPU.
 // Runs no faster than real time, however fast the sim is going.
 
 namespace renderer {
@@ -38,7 +41,15 @@ public:
     // Jolts the camera as a shock wave passes it.
     void Shake(RCamera& cam, const ViewSpace& view) const;
 
-    void Draw(const Scene& s);
+    /**
+     * @brief works out what there is to draw this frame
+     * @param view the scene's frame
+     * @param cam camera, for the level of detail
+     * @param sun direction to the sun (view space), null if unknown
+     * @param selected id of the rocket being watched, which always gets full detail
+     * @return the frame, valid until the next call, null when nothing is exploding
+     */
+    const ExplosionFrame* Build(const ViewSpace& view, const RCamera& cam, const RVec3* sun, int selected);
 
 private:
     struct Body { Vec3 r, v; };   // ECEF (m), relative to the air (m/s)
@@ -56,23 +67,32 @@ private:
     // One billow of burning gas. It drifts as a body and swells away from it.
     struct Cloud {
         Body   b;
-        Vec3   dir;
+        Vec3   off;             // where it swells to from its body, in fireball radii
         double L;               // distance the air stops it in (m)
         double born;
-        float  R, spread, size, cool, seed;
+        float  R, size, cool, life, seed;
     };
-    struct Spark { Body b; double beta, born; float life; };
-    struct Smoke { Vec3 r, axis; double born; float seed; };
+    struct Puff  { Body b; double born; float size, heat, life, seed; bool dust; };
     struct Pop   { double t; int piece; };   // a tank that goes off late
-    struct Flash { Body b; double born; float R; };
+    // One bang: the start of its sparks and its flash.
+    struct Burst {
+        Body   b;
+        Vec3   kick;            // change of velocity in the crash (m/s)
+        double born, R;
+        Vec3   fall{}, fall_v{};
+        float  life, seed;
+        int    streamers, sparks, embers;
+    };
 
     struct Blast {
         RocketSnapshot rocket;  // as it was when it exploded
         double t = 0, life = 0; // s
         Body   core;            // middle of the fireball, what the camera follows
         Vec3   at;              // where it went off
-        Vec3   axis{};          // direction of the other rocket's motion, 0 if there was none
-        double dv = 0;          // closing speed (m/s)
+        double dv = 0;          // closing speed (m/s), 0 if it hit nothing
+        Vec3   axis{ 0, 0, 1 }; // where its own momentum throws it, seen from their shared centre of mass
+        double focus = 0;       // [0,1] how much of it goes that way
+        double splash = 0;      // [0,1] how much is squeezed out sideways
         double R = 0;           // fireball radius at sea level (m)
         double t_fire = 0;      // how long it burns (s)
         double te = 0;          // time to swell to R (s)
@@ -82,20 +102,22 @@ private:
         unsigned           first_shape = 0;   // unique id of shapes[0]
         std::vector<Piece> pieces;
         std::vector<Cloud> clouds;
-        std::vector<Spark> sparks;
-        std::vector<Smoke> smoke;
+        std::vector<Puff>  puffs;   // smoke trails, and dust off the ground
         std::vector<Pop>   pops;
-        std::vector<Flash> flashes;
+        std::vector<Burst> bursts;  // the first is the main one
     };
 
     void ignite(const RocketSnapshot& s, const RocketSnapshot* other);
     void breakUp(Blast& b, const Vec3& v_cm, double k, const Vec3& contact);
-    void burst(Blast& b, const Body& at, const Vec3& v_cm, double k, double R, int clouds, int sparks);
+    void burst(Blast& b, const Body& at, const Vec3& v_cm, double k, double R, int clouds);
+    void raiseDust(Blast& b);
     void advance(Blast& b, double dt);
-    float shockRadius(const Blast& b) const { return (float)(0.5 * b.R + 340.0 * b.t); }
+    float shockRadius(const Blast& b) const { return (float)(0.4 * b.R + 0.9 * b.R * (1.0 - std::exp(-5.0 * b.t)) + 340.0 * b.t); }
 
-    void drawLines(const Scene& s, const Blast& b);
-    void ring(const RVec3& c, const RVec3& e1, const RVec3& e2, float r, RColor col, float rough, float seed);
+    void addGas(const Blast& b, const ViewSpace& view, const RCamera& cam, float share);
+    void addWaves(const Blast& b, const ViewSpace& view, const RCamera& cam);
+    void addBursts(const Blast& b, const ViewSpace& view, const RCamera& cam, float share);
+    void addPieces(const Blast& b, const ViewSpace& view);
 
     double rnd(double lo, double hi) { return std::uniform_real_distribution<double>(lo, hi)(rng_); }
     Vec3   rndDir();

@@ -38,6 +38,7 @@ void RaylibBackend::Init(int width, int height, const char* title) {
     coast_.Init();
     sky_.Init();
     explosion_.Init();
+    glow_.Init();
     hud_.Init();
 }
 
@@ -46,6 +47,7 @@ void RaylibBackend::Shutdown() {
     coast_.Shutdown();
     sky_.Shutdown();
     explosion_.Shutdown();
+    glow_.Shutdown();
     for (wire::GpuMesh& m : meshes_) wire::Destroy(m);
     for (::Texture2D& t : textures_) UnloadTexture(t);
     wire_.Shutdown();
@@ -104,6 +106,7 @@ void RaylibBackend::BeginFrame(RColor clear) {
     clear_ = clear;
     labels_.clear();
     haveSun_ = false;
+    blasts_  = nullptr;
     BeginDrawing();
     ClearBackground(toRl(clear));
 }
@@ -126,14 +129,17 @@ void RaylibBackend::Begin3D(const RCamera& cam) {
         cam.fovy,
         CAMERA_PERSPECTIVE,
     };
+    if (blasts_) glow_.Begin();
     BeginMode3D(cam3d_);
     // BeginMode3D has just loaded this camera's projection and view into rlgl.
     wire_.Begin(rmath::mul(fromRl(rlGetMatrixProjection()), fromRl(rlGetMatrixModelview())), clear_);
+    wire_.SetExplosions(blasts_);
 }
 
 void RaylibBackend::End3D() {
     wire_.End();
     EndMode3D();
+    if (blasts_) glow_.End(*blasts_, cam_);
 }
 
 ScreenPoint RaylibBackend::WorldToScreen(const RVec3& viewPos) const {
@@ -190,6 +196,8 @@ void RaylibBackend::DrawRocket(const RocketFrame& f) {
     rocket_.Draw(*this, f);
     heat_    = 0.0f;
 }
+
+void RaylibBackend::SetExplosions(const ExplosionFrame& f) { blasts_ = &f; }
 
 void RaylibBackend::DrawExplosions(const ExplosionFrame& f) {
     explosion_.Draw(wire_, f, cam_, GetScreenHeight(), haveSun_ ? &sunDir_ : nullptr);

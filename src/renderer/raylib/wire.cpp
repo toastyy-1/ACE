@@ -1,26 +1,12 @@
+#include "gl.hpp"
 #include "wire.hpp"
 
 #include <rlgl.h>
-
-#if defined(_WIN32)
-#  define WIN32_LEAN_AND_MEAN
-#  define NOMINMAX
-#  include <windows.h>
-#  include <GL/gl.h>
-#elif defined(__APPLE__)
-#  define GL_SILENCE_DEPRECATION
-#  include <OpenGL/gl3.h>
-#else
-#  include <GL/gl.h>
-#endif
-#ifndef GL_DEPTH_CLAMP
-#  define GL_DEPTH_CLAMP 0x864F
-#endif
-
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
+#include <string>
 #include <unordered_map>
 
 namespace renderer::wire {
@@ -44,27 +30,13 @@ uniform vec4 fillColor;   // a > 0: hidden-line fill, in this colour instead of 
 uniform vec4 heat;        // xyz: unit direction of travel (view), w: heating [0,1]
 uniform vec4 graze;       // xyz: eye (view), w > 0: fade edges seen edge-on
 uniform vec4 light;       // xyz: unit direction to the sun (view), w > 0: night-side brightness
-uniform vec4 burn;        // x: heat [0,1], y: seed, w > 0: this is a billow of burning gas
 out vec4 fragColor;
 out float depthM;
-
-// Smooth lumpy noise, about -1 to 1.
-float lumps(vec3 p) {
-    return sin(p.x + 1.7*sin(p.y))*0.4 + sin(p.y*1.3 + 1.5*sin(p.z*1.1))*0.35 + sin(p.z*1.2 + 1.6*sin(p.x*0.9))*0.35;
-}
-
-vec3 fire(float h) {
-    vec3 c = mix(vec3(0.0), vec3(0.34, 0.07, 0.03), smoothstep(0.0, 0.18, h));
-    c = mix(c, vec3(0.86, 0.24, 0.05), smoothstep(0.15, 0.40, h));
-    c = mix(c, vec3(1.0, 0.56, 0.13),  smoothstep(0.35, 0.65, h));
-    c = mix(c, vec3(1.0, 0.86, 0.45),  smoothstep(0.60, 0.85, h));
-    return mix(c, vec3(1.0, 0.98, 0.92), smoothstep(0.85, 1.05, h));
-}
+out vec3 viewPos;
+out vec3 viewNormal;
 
 void main() {
-    vec3 pos = vertexPosition;
-    if (burn.w > 0.0) pos *= 1.0 + 0.20*lumps(pos*2.4 + burn.y) + 0.10*lumps(pos.zxy*5.3 - burn.y);
-    gl_Position = mvp*vec4(pos, 1.0);
+    gl_Position = mvp*vec4(vertexPosition, 1.0);
     depthM = gl_Position.w*1000.0;
     vec4 c = fillColor.a > 0.0 ? fillColor : vertexColor*tint;
     if (graze.w > 0.0) {
@@ -85,17 +57,9 @@ void main() {
         float glow = clamp(heat.w*max(dot(n, heat.xyz), 0.0)*1.5, 0.0, 1.0);
         c.rgb = mix(c.rgb, mix(vec3(1.0, 0.45, 0.1), vec3(1.0, 0.9, 0.7), glow*glow), glow);
     }
-    if (burn.w > 0.0) {
-        // Bright cracks between dark crusts. The wire runs hotter than the skin, or
-        // cooler where the skin is too bright to show it.
-        bool  skin = fillColor.a > 0.0;
-        float n    = lumps(vertexPosition*3.7 - burn.y*1.6);
-        float h    = burn.x*(1.0 + 0.45*n);
-        if (!skin) h += mix(0.12*smoothstep(0.02, 0.3, burn.x), -0.34, smoothstep(0.55, 0.85, h));
-        float day  = 0.5 + 0.5*dot(vertexNormal, light.xyz);
-        c.rgb = fire(h)*(skin ? mix(0.72, 1.0, smoothstep(0.6, 1.0, h)) : 1.0) + (1.0 - smoothstep(0.05, 0.5, h))*mix(0.35, 1.0, day)*(1.0 + 0.3*n)*(skin ? vec3(0.17, 0.165, 0.17) : vec3(0.42, 0.41, 0.42));
-    }
     fragColor = c;
+    viewPos = (matModel*vec4(vertexPosition, 1.0)).xyz;
+    viewNormal = mat3(matModel)*vertexNormal;
 }
 )";
 
@@ -105,16 +69,34 @@ void main() {
 // with the near plane tight on the rocket. Fills sit back by a slope-scaled bias
 // so the edges lying on them win. Depth clamping stands in for the near and far
 // planes, so the sun and moon are drawn where they really are.
-const char* kFS = R"(#version 330
+const std::string kFS = std::string("#version 330\n") + kDepthGlsl + kFireLightGlsl + R"(
 in vec4 fragColor;
 in float depthM;
+in vec3 viewPos;
+in vec3 viewNormal;
 uniform vec4 fillColor;
+uniform vec4 graze;
+uniform vec4 wave[8];      // blast waves: centre (view), radius
+uniform float power[8];
+uniform int waves;
 out vec4 finalColor;
 void main() {
     float d = max(depthM, 0.0);
     if (fillColor.a > 0.0) d += d*2e-5 + fwidth(d);
-    gl_FragDepth = log2(1.0 + d)*(1.0/log2(1.0 + 1e12));
-    finalColor = fragColor;
+    gl_FragDepth = logDepth(d);
+    vec4 c = fragColor;
+    if (lamps > 0) {
+        vec3 lit = firelight(viewPos, normalize(viewNormal));
+        c.rgb += lit*(c.rgb*0.9 + (fillColor.a > 0.0 ? 0.13 : 0.35));
+    }
+    if (graze.w > 0.0) {
+        // A blast wave runs out through the surface grid.
+        for (int i = 0; i < waves; ++i) {
+            float x = (wave[i].w - distance(viewPos, wave[i].xyz))/wave[i].w;
+            if (x > 0.0) c += vec4(0.75, 0.9, 1.0, 0.35)*(power[i]*exp(-x*14.0)*smoothstep(0.0, 0.01, x));
+        }
+    }
+    finalColor = c;
 }
 )";
 
@@ -268,7 +250,7 @@ std::vector<uint32_t> FeatureEdges(const Mesh& m) {
 // --- pipeline ----------------------------------------------------------------
 
 void Pipeline::Init() {
-    prog_ = rlLoadShaderCode(kVS, kFS);
+    prog_ = rlLoadShaderCode(kVS, kFS.c_str());
     if (prog_ == 0) std::fprintf(stderr, "raylib: wireframe shader failed to compile\n");
     locMvp_   = rlGetLocationUniform(prog_, "mvp");
     locModel_ = rlGetLocationUniform(prog_, "matModel");
@@ -277,10 +259,10 @@ void Pipeline::Init() {
     locHeat_  = rlGetLocationUniform(prog_, "heat");
     locGraze_ = rlGetLocationUniform(prog_, "graze");
     locLight_ = rlGetLocationUniform(prog_, "light");
-    locBurn_  = rlGetLocationUniform(prog_, "burn");
+    locLamps_ = rlGetLocationUniform(prog_, "lamps");
 
     // Start the uniform caches off at "unset" so the first draw sends them.
-    for (float* c : { tint_, fill_, heat_, graze_, light_, burn_ }) std::fill(c, c + 4, NAN);
+    for (float* c : { tint_, fill_, heat_, graze_, light_ }) std::fill(c, c + 4, NAN);
 }
 
 void Pipeline::Shutdown() {
@@ -324,18 +306,62 @@ void Pipeline::use(Mode m) {
 }
 
 void Pipeline::setMatrices(const RMat4& model) {
-    rlSetUniformMatrix(locMvp_, toMatrix(rmath::mul(viewProj_, model)));
-    rlSetUniformMatrix(locModel_, toMatrix(model));
+    SetMatrix(locMvp_, rmath::mul(viewProj_, model));
+    SetMatrix(locModel_, model);
+}
+
+void Pipeline::setLamps(int n) {
+    if (n == lampsSent_) return;
+    lampsSent_ = n;
+    rlSetUniform(locLamps_, &n, RL_SHADER_UNIFORM_INT, 1);
+}
+
+void SetMatrix(int loc, const RMat4& m) { rlSetUniformMatrix(loc, toMatrix(m)); }
+
+int SendLamps(unsigned program, const std::vector<ExplosionFrame::Light>& lights) {
+    float at[kMaxLamps][4], color[kMaxLamps][3];
+    const int n = std::min((int)lights.size(), kMaxLamps);
+    for (int i = 0; i < n; ++i) {
+        const ExplosionFrame::Light& l = lights[i];
+        at[i][0] = l.center.x; at[i][1] = l.center.y; at[i][2] = l.center.z; at[i][3] = l.size;
+        for (int k = 0; k < 3; ++k) color[i][k] = l.color[k];
+    }
+    if (n) {
+        rlSetUniform(rlGetLocationUniform(program, "lampAt"), at, RL_SHADER_UNIFORM_VEC4, n);
+        rlSetUniform(rlGetLocationUniform(program, "lampColor"), color, RL_SHADER_UNIFORM_VEC3, n);
+    }
+    rlSetUniform(rlGetLocationUniform(program, "lamps"), &n, RL_SHADER_UNIFORM_INT, 1);
+    return n;
+}
+
+void Pipeline::SetExplosions(const ExplosionFrame* f) {
+    lamps_ = 0;
+    int waves = 0;
+    rlEnableShader(prog_);
+    if (f) {
+        lamps_ = lampsSent_ = SendLamps(prog_, f->lights);
+        float wave[kMaxLamps][4], power[kMaxLamps];
+        waves = std::min((int)f->waves.size(), kMaxLamps);
+        for (int i = 0; i < waves; ++i) {
+            const ExplosionFrame::Wave& w = f->waves[i];
+            wave[i][0] = w.center.x; wave[i][1] = w.center.y; wave[i][2] = w.center.z; wave[i][3] = w.radius;
+            power[i] = w.power;
+        }
+        if (waves) {
+            rlSetUniform(rlGetLocationUniform(prog_, "wave"), wave, RL_SHADER_UNIFORM_VEC4, waves);
+            rlSetUniform(rlGetLocationUniform(prog_, "power"), power, RL_SHADER_UNIFORM_FLOAT, waves);
+        }
+    }
+    rlSetUniform(rlGetLocationUniform(prog_, "waves"), &waves, RL_SHADER_UNIFORM_INT, 1);
 }
 
 void Pipeline::setShading(const Shading& s, const float* fill) {
     if (fill) setVec4(locFill_, fill_, fill[0], fill[1], fill[2], fill[3]);
     else      setVec4(locFill_, fill_, 0, 0, 0, 0);
-    setVec4(locTint_, tint_, s.tint.r / 255.0f, s.tint.g / 255.0f, s.tint.b / 255.0f, s.tint.a / 255.0f);
-    setVec4(locHeat_, heat_, s.heatDir.x, s.heatDir.y, s.heatDir.z, s.burn ? 0.0f : s.heat);
+    setVec4(locTint_, tint_, s.tint.r * s.gain / 255.0f, s.tint.g * s.gain / 255.0f, s.tint.b * s.gain / 255.0f, s.tint.a / 255.0f);
+    setVec4(locHeat_, heat_, s.heatDir.x, s.heatDir.y, s.heatDir.z, s.heat);
     setVec4(locGraze_, graze_, s.eye.x, s.eye.y, s.eye.z, s.grazeFade ? 1.0f : 0.0f);
     setVec4(locLight_, light_, s.light.x, s.light.y, s.light.z, s.night);
-    setVec4(locBurn_, burn_, s.heat, s.seed, 0.0f, s.burn ? 1.0f : 0.0f);
 }
 
 void Pipeline::Fill(const GpuMesh& m, const RMat4& model, RColor color, const Shading& s) {
@@ -343,6 +369,7 @@ void Pipeline::Fill(const GpuMesh& m, const RMat4& model, RColor color, const Sh
     use(Mode::Fill);
     rlEnableShader(prog_);
     setMatrices(model);
+    setLamps(lamps_);
     const float solid[4] = { color.r / 255.0f, color.g / 255.0f, color.b / 255.0f, color.a / 255.0f };
     setShading(s, color.a ? solid : bg_);
     rlEnableVertexArray(m.vao);
@@ -354,12 +381,13 @@ void Pipeline::Edges(const GpuMesh& m, const RMat4& model, const Shading& s) {
     use(Mode::Edges);
     rlEnableShader(prog_);
     setMatrices(model);
+    setLamps(lamps_);
     setShading(s, nullptr);
     rlEnableVertexArray(m.vao);
     glDrawElements(GL_LINES, m.lines, GL_UNSIGNED_INT, (const void*)(m.tris * sizeof(uint32_t)));
 }
 
-void Pipeline::Lines(const LineVertex* v, size_t count) {
+void Pipeline::Lines(const LineVertex* v, size_t count, float gain) {
     count &= ~(size_t)1;   // whole segments only
     if (count == 0) return;
 
@@ -386,7 +414,10 @@ void Pipeline::Lines(const LineVertex* v, size_t count) {
     use(Mode::Lines);
     rlEnableShader(prog_);
     setMatrices(rmath::identity());
-    setShading(Shading{}, nullptr);
+    Shading shade;
+    shade.gain = gain;
+    setShading(shade, nullptr);
+    setLamps(0);   // no surface to light
     rlEnableVertexArray(s.vao);
     glDrawArrays(GL_LINES, (GLint)s.used, (GLsizei)count);
     s.used += count;

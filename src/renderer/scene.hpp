@@ -83,15 +83,43 @@ struct RocketFrame {
     float time   = 0.0f;       // wall clock (s), for animation
 };
 
-// Every explosion going on, ready to draw. See explosions.hpp for how they move.
+// Every explosion going on, ready to draw, in view space (km). See explosions.hpp for
+// how they move. Heat runs from 1 (white hot) to 0 (cold smoke or metal).
 struct ExplosionFrame {
     // A torn-off part of a rocket. `id` names its mesh, which never changes.
-    struct Piece { unsigned id; const Mesh* mesh; RMat4 model; RVec3 center; float size; RColor tint; };
-    // A billow of gas: `heat` runs from 1 (white hot) to 0 (smoke).
-    struct Cloud { RVec3 center; float radius, heat, alpha, seed, age; };
+    struct Piece { unsigned id; const Mesh* mesh; RMat4 model; RVec3 center; float size, heat, alpha; };
+    // A billow of gas. Its skin rolls away from `inward`, the way to the middle of the fire,
+    // and burns through from `burnt` 0 to 1. Goes to the GPU as is.
+    struct Gas { RVec3 center; float radius; RVec3 inward; float heat; float seed, roll, burnt, dust; };
+    // A thin bubble, seen mostly at its rim: a blast wave, or gas spreading in vacuum.
+    struct Shell { RVec3 center; float radius; RVec3 axis; float stretch; float power, heat, seed; bool gas; };
+    // Sparks and burning streamers from one burst. The GPU works out where each one is, so
+    // these are the burst's starting values (SI, directions in view space).
+    struct Sparks {
+        RVec3 at, core;                // where it went off and where its middle is now (view km)
+        RVec3 v, v_core, kick, fall;   // of the rocket, of the middle now, change in the crash, fallen since
+        RVec3 axis;                    // direction its momentum throws it
+        float focus, splash;           // [0,1] share thrown along the axis, and square to it
+        RVec3 up;
+        float height, core_height;     // of `at` and `core` above the ground (m)
+        float g, air;                  // m/s^2, density / sea level
+        float scatter;                 // extra speed from the crash (m/s)
+        float age, life, R, seed;
+        int   streamers, sparks, embers;
+    };
+    struct Light { RVec3 center; float size; float color[3]; };
+    struct Wave  { RVec3 center; float radius, power; };
+
     std::vector<Piece>      pieces;
-    std::vector<Cloud>      clouds;   // far to near
-    std::vector<LineVertex> lines;    // sparks, smoke trails, flashes and shock waves
+    std::vector<Gas>        gas;
+    std::vector<Shell>      shells;
+    std::vector<Sparks>     sparks;
+    std::vector<LineVertex> lines;    // flashes
+    std::vector<Light>      lights;   // brightest first
+    std::vector<Wave>       waves;    // strongest first
+    float dim = 1.0f;                 // below 1 while a flash dazzles the camera
+    float day = 1.0f;                 // sunlight here, 0 at night
+    RVec3 up{ 0, 1, 0 };
 };
 
 // One rocket, as the HUD sees it.

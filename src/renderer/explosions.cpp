@@ -14,18 +14,14 @@ constexpr size_t kMaxBlasts = 40;
 constexpr int    kFacets    = 16;      // around the hull, as in the rocket model
 constexpr double kStep      = 0.02;    // s
 constexpr double kJoulesPerKg = 1.0e7; // impact energy that counts as a kg of propellant
-constexpr float  kSmokeLife = 9.0f;    // s, trails behind the pieces
+constexpr float  kMaxGas    = 3200;    // billows on screen, shared by every explosion
+constexpr size_t kMaxLights = 8, kMaxWaves = 8, kMaxShells = 6;
 
 const Vec3 kOmega = { 0, 0, 1 };
 
 float smoothstep(float lo, float hi, float x) {
     const float t = std::clamp((x - lo) / (hi - lo), 0.0f, 1.0f);
     return t * t * (3.0f - 2.0f * t);
-}
-
-RColor faded(RColor c, float alpha) {
-    c.a = (unsigned char)(std::clamp(alpha, 0.0f, 1.0f) * 255.0f);
-    return c;
 }
 
 // Slows a body by quadratic drag: it loses its speed over a distance of about L.
@@ -44,34 +40,6 @@ double closest(const RocketSnapshot& a, const RocketSnapshot& b) {
     const Vec3 dr = b.r - a.r, dv = airVelocity(b) - airVelocity(a);
     const double dv2 = dv.dot(dv);
     return dv2 > 0 ? std::clamp(-dr.dot(dv) / dv2, -0.3, 0.0) : 0.0;
-}
-
-void square(const RVec3& d, RVec3& e1, RVec3& e2) {
-    e1 = rmath::normalize(rmath::cross(d, std::fabs(d.y) < 0.9f ? RVec3{ 0, 1, 0 } : RVec3{ 1, 0, 0 }));
-    e2 = rmath::cross(d, e1);
-}
-
-// Glowing gas or metal: 0 is cold smoke, 1 is white hot.
-RColor fireColor(float heat) {
-    static const struct { float at; float r, g, b; } ramp[] = {
-        { 0.00f,  70,  68,  70 }, { 0.15f, 110,  34,  18 }, { 0.35f, 215,  62,  14 },
-        { 0.60f, 255, 140,  34 }, { 0.80f, 255, 214, 110 }, { 1.00f, 255, 248, 228 },
-    };
-    heat = std::clamp(heat, 0.0f, 1.0f);
-    int i = 0;
-    while (i < 4 && heat > ramp[i + 1].at) ++i;
-    const auto &a = ramp[i], &b = ramp[i + 1];
-    const float u = (heat - a.at) / (b.at - a.at);
-    return { (unsigned char)(a.r + (b.r - a.r) * u), (unsigned char)(a.g + (b.g - a.g) * u),
-             (unsigned char)(a.b + (b.b - a.b) * u), 255 };
-}
-
-// A scorched hull edge that glows while it is hot.
-RColor metal(float heat, float alpha) {
-    const RColor hot = fireColor(heat);
-    const float u = smoothstep(0.02f, 0.3f, heat);
-    auto mix = [u](unsigned char h) { return (unsigned char)(205.0f + (h - 205.0f) * u); };
-    return faded({ mix(hot.r), mix(hot.g), mix(hot.b), 255 }, alpha);
 }
 
 } // namespace
@@ -138,7 +106,6 @@ void Explosions::ignite(const RocketSnapshot& s, const RocketSnapshot* other) {
         r       = s.r + v * back;
         contact = r + (dr + dv * back) * 0.5;
         b.dv    = std::sqrt(dv2);
-        b.axis  = b.dv > 1.0 ? dv / b.dv : Vec3{};
         v_cm    = v + dv * (other->mass / std::max(M, 1.0));
         k       = 1.0 / (1.0 + b.dv / 500.0);
         fire   += 0.25 * s.mass * other->mass / std::max(M, 1.0) * dv2 / kJoulesPerKg;   // half the energy each
@@ -151,15 +118,25 @@ void Explosions::ignite(const RocketSnapshot& s, const RocketSnapshot* other) {
     b.te     = 0.22 * std::sqrt(b.R / 18.0);
     b.life   = std::clamp(16.0 + 2.0 * b.t_fire, 20.0, 45.0);
     b.air    = std::exp(-std::max(altitudeOf(r), 0.0) / 8000.0);
-    b.at     = r;
-    b.core   = { r, v + (v_cm - v) * k };
+    b.at     = r + (contact - r) * 0.7;
+    b.core   = { b.at, v + (v_cm - v) * k };
+    if (other && b.dv > 1.0) {
+        // What it keeps of its own momentum once both have pushed on each other. The more
+        // that is against how hard the fire pushes out, the narrower the blast.
+        const Vec3   own  = v - v_cm;
+        const double keep = own.mag() * (1.0 - k);
+        if (own.mag() > 1e-3) b.axis = own.unit();
+        b.focus  = keep / (keep + 2.0 * b.R);
+        b.splash = 0.5 * b.dv / (b.dv + 400.0);
+    }
 
     breakUp(b, v_cm, k, contact);
-    burst(b, { r, v }, v_cm, k, b.R, 46, 260);
+    burst(b, { b.at, v }, v_cm, k, b.R, (int)(90.0 + 45.0 * std::log(std::clamp(b.R / 10.0, 1.0, 40.0))));
+    raiseDust(b);
 
     if (s.propellant > 1.0 && !b.pieces.empty())
-        for (int i = 0; i < 4; ++i)
-            b.pops.push_back({ rnd(0.25, 1.0) * (0.6 + 0.35 * b.t_fire), (int)rnd(0, (double)b.pieces.size() - 0.01) });
+        for (int i = 0, n = 2 + (int)rnd(0, 4.99); i < n; ++i)
+            b.pops.push_back({ rnd(0.15, 1.0) * (0.6 + 0.35 * b.t_fire), (int)rnd(0, (double)b.pieces.size() - 0.01) });
 }
 
 void Explosions::breakUp(Blast& b, const Vec3& v_cm, double k, const Vec3& contact) {
@@ -287,44 +264,92 @@ void Explosions::breakUp(Blast& b, const Vec3& v_cm, double k, const Vec3& conta
     std::vector<Piece*> heavy;
     for (Piece& p : b.pieces) heavy.push_back(&p);
     std::sort(heavy.begin(), heavy.end(), [](const Piece* x, const Piece* y) { return x->beta > y->beta; });
-    for (size_t i = 0; i < heavy.size() && i < 8; ++i) heavy[i]->smokes = true;
+    for (size_t i = 0, n = 4 + (size_t)rnd(0, 4.99); i < heavy.size() && i < n; ++i) heavy[i]->smokes = true;
 }
 
-void Explosions::burst(Blast& b, const Body& at, const Vec3& v_cm, double k, double R, int clouds, int sparks) {
-    const double air = std::max(b.air, 1e-9), scatter = std::min(0.12 * b.dv, 400.0);
+void Explosions::burst(Blast& b, const Body& at, const Vec3& v_cm, double k, double R, int clouds) {
+    const double air = std::max(b.air, 1e-9);
+    const bool   main = b.bursts.empty();
+    const double focus = main ? b.focus : 0.0, splash = main ? b.splash : 0.0;
+    const Vec3   up = at.r.unit();
+    const double height = altitudeOf(at.r);
+    // No tank fails evenly: some of the fire leaves through a few tears in the hull.
+    Vec3 jets[3];
+    const int n_jets = 1 + (int)rnd(0, 2.99);
+    for (Vec3& j : jets) j = rndDir();
+
     for (int i = 0; i < clouds; ++i) {
         Cloud c;
-        if (i % 4 == 0) {
+        if (i % 5 == 0) {
             // Each clump keeps a different share of the old speed and is stopped by the
             // air over a different distance, which draws a fast burst out along its path.
-            const double u = rnd(0, 1);
-            c.b      = { at.r, at.v + (v_cm - at.v) * std::clamp(k * rnd(0.4, 1.6), 0.0, 1.0) };
-            c.L      = R * (0.7 + 1.9 * u * u) / air;
-            c.spread = (float)std::cbrt(rnd(0.02, 1.0)) * 0.72f;
-            c.dir    = rndDir();
+            const double u = rnd(0, 1), way = rnd(0, 1);
+            c.b = { at.r, at.v + (v_cm - at.v) * std::clamp(k * rnd(0.4, 1.6), 0.0, 1.0) };
+            c.L = R * (0.6 + 2.1 * u * u) / air;
+            double far = std::cbrt(rnd(0.0, 1.0));
+            if (way < splash) {             // squeezed out sideways between the two
+                const Vec3 d = rndDir();
+                c.off = (d - b.axis * d.dot(b.axis)) * (0.5 + 0.9 * far);
+            } else if (rnd(0, 1) < focus) { // on along its own path, in a narrowing tongue
+                far   = rnd(0, 1);
+                c.off = b.axis * (0.2 + 2.1 * far) + rndDir() * (0.42 * (1.15 - far));
+                c.L  *= 1.0 + far;
+            } else if (main && rnd(0, 1) < 0.24) {
+                far   = rnd(0, 1);
+                c.off = jets[(int)rnd(0, n_jets - 0.01)] * (0.55 + 0.85 * far) + rndDir() * 0.13;
+            } else {
+                c.off = rndDir() * (0.74 * far);
+            }
+            // Big ones in the middle, small ones around them.
+            c.size = (float)((0.40 - 0.25 * far) * rnd(0.75, 1.2));
+            c.cool = (float)((1.25 - 0.85 * far) * rnd(0.75, 1.2));
         } else {
-            c      = b.clouds[b.clouds.size() - i % 4];
-            c.dir += rndDir() * (0.42 / c.spread);
-            c.L   *= rnd(0.9, 1.1);
+            c       = b.clouds[b.clouds.size() - i % 5];
+            c.off  += rndDir() * (0.95 * c.size);
+            c.L    *= rnd(0.9, 1.1);
+            c.size *= (float)rnd(0.4, 0.8);
+            c.cool *= (float)rnd(0.6, 1.05);
         }
-        c.born   = b.t;
-        c.R      = (float)R;
-        c.size   = (float)(0.15 + 0.29 * std::pow(rnd(0, 1), 1.4));
-        c.cool   = (float)rnd(0.55, 1.35);
-        c.seed   = (float)rnd(0, 200);
+        // The ground throws back what would have gone into it.
+        const double down = c.off.dot(up);
+        if (height + down * R < 0.0) c.off -= up * (1.7 * down);
+        c.born = b.t;
+        c.R    = (float)R;
+        c.life = (float)(std::min(1.5 * b.t_fire + 7.0, 0.85 * b.life) * rnd(0.7, 1.25));
+        c.seed = (float)rnd(0, 60);
         b.clouds.push_back(c);
     }
-    for (int i = 0; i < sparks; ++i) {
-        const double fast = std::exp(std::normal_distribution<double>(0.0, 0.55)(rng_));
-        Spark p;
-        p.b    = { at.r, at.v + (v_cm - at.v) * std::clamp(k * rnd(0.2, 2.0), 0.0, 1.0)
-                         + rndDir() * (3.2 * R * fast) + rndDir() * (scatter * rnd(0.0, 1.0)) };
-        p.beta = rnd(12, 110);
-        p.born = b.t;
-        p.life = (float)(rnd(0.6, 2.2) * (0.6 + 0.3 * b.t_fire));
-        b.sparks.push_back(p);
+
+    const double size = std::clamp(std::sqrt(R / 60.0), 0.35, 1.6);
+    Burst p{ at, (v_cm - at.v) * k, b.t, R };
+    p.life      = (float)((0.8 + 0.42 * b.t_fire) * (b.air > 0.02 ? 1.0 : 2.2));   // no air to cool them
+    p.seed      = (float)rnd(1, 1000);
+    p.streamers = (int)((main ? 70 : 14) * size);
+    p.sparks    = (int)((main ? 900 : 160) * size);
+    p.embers    = main && b.air > 0.02 ? (int)(260 * size) : 0;
+    b.bursts.push_back(p);
+}
+
+// Close to the ground the blast can't go down, so it runs out along the surface in a
+// rolling skirt of fire and dust, furthest the way the rocket was going.
+void Explosions::raiseDust(Blast& b) {
+    const double h = altitudeOf(b.at), near = std::sqrt(std::max(1.0 - h / (1.2 * b.R), 0.0));
+    if (near <= 0.0) return;
+    const Vec3 up = b.at.unit(), foot = b.at - up * h;
+    const Vec3 drift = (b.core.v - up * b.core.v.dot(up)) * 0.6;
+    for (int i = 0; i < 120; ++i) {
+        const Vec3   d = rndDir(), out = (d - up * d.dot(up)).unit();
+        const double fast = rnd(0.15, 1.0);
+        Puff p;
+        p.b    = { foot + out * (b.R * (0.15 + 0.5 * fast)), out * (2.0 * b.R * fast * near) + drift * fast };
+        p.born = b.t + std::max((p.b.r - b.at).mag() - 0.4 * b.R, 0.0) / (340.0 + 4.5 * b.R);   // when the shock gets there
+        p.size = (float)(b.R * rnd(0.12, 0.26) * near);
+        p.heat = (float)(1.6 - 0.6 * fast);
+        p.life = (float)(rnd(2.0, 4.5) + 0.25 * b.t_fire);
+        p.seed = (float)rnd(0, 60);
+        p.dust = true;
+        b.puffs.push_back(p);
     }
-    b.flashes.push_back({ { at.r, at.v + (v_cm - at.v) * k }, b.t, (float)R });
 }
 
 // --- flying --------------------------------------------------------------------
@@ -362,30 +387,41 @@ void Explosions::advance(Blast& b, double dt) {
         }
         p.q = (p.q + p.q * Quat{ 0, p.w.x, p.w.y, p.w.z } * (0.5 * dt)).normalize();
 
-        const double gap = 0.05 * b.R / std::cbrt(b.air);
+        const double gap = 0.035 * b.R / std::cbrt(std::max(b.air, 0.2));
         const Vec3   d   = p.b.r - p.last_puff;
         if (p.smokes && b.air > 0.02 && b.t < 0.8 * b.t_fire + 2.0 && d.mag() > gap) {
             const int n = std::min((int)(d.mag() / gap), 20);
-            for (int i = 1; i <= n; ++i) b.smoke.push_back({ p.last_puff + d * ((double)i / n), d.unit(), b.t, (float)rnd(0, 6.28) });
+            for (int i = 1; i <= n; ++i) {
+                const double big = 0.045 * b.R / std::cbrt(std::max(b.air, 0.2)) * std::clamp(p.size / b.rocket.radius, 0.4, 1.4) * rnd(0.45, 1.3);
+                b.puffs.push_back({ { p.last_puff + d * ((i - rnd(0, 1)) / n) + rndDir() * (0.5 * big), rndDir() * rnd(0, 0.03 * b.R) },
+                                    b.t, (float)big, 0.9f, (float)rnd(2.0, 6.5), (float)rnd(0, 60), false });
+            }
             p.last_puff = p.b.r;
         }
     }
 
-    for (Spark& p : b.sparks) {
-        p.b.v += g * dt;
-        drag(p.b.v, 2 * p.beta / rho, dt);
-        p.b.r += p.b.v * dt;
-        land(p.b, 0.0);
+    for (Puff& p : b.puffs) {
+        if (b.t < p.born) continue;
+        drag(p.b.v, 0.9 * b.R, dt);
+        p.b.r += (p.b.v + up * (p.dust ? 0.6 : 1.5)) * dt;
+    }
+
+    for (Burst& p : b.bursts) {
+        p.fall_v += g * dt;
+        p.fall   += p.fall_v * dt;
     }
 
     double reach = 0;
     for (Cloud& c : b.clouds) {
         const double age = b.t - c.born, grown = swell(age, b.te, b.air);
-        const Vec3   off = c.dir * (c.R * c.spread * grown);
+        const Vec3   off = c.off * (c.R * grown);
         // Hot gas rises, fastest in the middle, which rolls the top into a mushroom.
         const double aside = (off - up * off.dot(up)).mag() / std::max(c.R * grown, 1.0);
         const double lift  = 16.0 * std::exp(-1.2 * age / (b.t_fire * c.cool)) * (1.25 - aside);
-        c.b.v += (g * (1 - floats) + up * (floats * lift)) * dt;
+        // It draws air in from below and spills out at the top, which makes the cap.
+        const Vec3   from = c.b.r + off - b.core.r, out = from - up * from.dot(up);
+        const double spill = 0.9 * lift * std::clamp(from.dot(up) / (c.R * 1.2), -0.7, 1.0) / std::max(out.mag(), 0.3 * c.R);
+        c.b.v += (g * (1 - floats) + (up * lift + out * spill) * floats) * dt;
         drag(c.b.v, c.L, dt);
         c.b.r += c.b.v * dt;
         reach += ((c.b.r - b.core.r).mag() + c.R * std::min(grown, 3.0)) / b.clouds.size();
@@ -396,13 +432,11 @@ void Explosions::advance(Blast& b, double dt) {
     for (Pop& p : b.pops) {
         if (b.t < p.t) continue;
         const Body at = b.pieces[p.piece].b;
-        burst(b, at, at.v, 0, b.R * rnd(0.22, 0.42), 6, 40);
+        burst(b, at, at.v, 0, b.R * rnd(0.22, 0.45), 15);
         p.t = 1e9;
     }
 
-    std::erase_if(b.sparks, [&](const Spark& p) { return b.t - p.born > p.life; });
-    std::erase_if(b.smoke, [&](const Smoke& p) { return b.t - p.born > kSmokeLife; });
-    std::erase_if(b.flashes, [&](const Flash& f) { return b.t - f.born > 0.45; });
+    std::erase_if(b.puffs, [&](const Puff& p) { return b.t - p.born > p.life; });
 }
 
 double Explosions::Reach(int id) const {
@@ -427,133 +461,212 @@ void Explosions::Shake(RCamera& cam, const ViewSpace& view) const {
 
 // --- drawing -------------------------------------------------------------------
 
-void Explosions::ring(const RVec3& c, const RVec3& e1, const RVec3& e2, float r, RColor col, float rough, float seed) {
-    const int n = rough > 0.0f ? 9 : 72;
-    RVec3 prev{};
-    for (int i = 0; i <= n; ++i) {
-        const float a = (float)consts::TAU * (i % n) / n;
-        const float q = r * (1.0f + rough * std::sin(3 * a + seed));
-        const RVec3 cur = rmath::add(rmath::add(c, e1, q * std::cos(a)), e2, q * std::sin(a));
-        if (i) { frame_.lines.push_back({ prev, col }); frame_.lines.push_back({ cur, col }); }
-        prev = cur;
+namespace {
+
+float distance(const RVec3& a, const RVec3& b) { return rmath::length(rmath::sub(a, b)); }
+
+// Colour of the light a fire throws.
+void glowOf(float heat, float power, float (&c)[3]) {
+    c[0] = power;
+    c[1] = power * (0.32f + 0.40f * heat);
+    c[2] = power * (0.05f + 0.40f * heat * heat);
+}
+
+} // namespace
+
+void Explosions::addGas(const Blast& b, const ViewSpace& view, const RCamera& cam, float share) {
+    const float km  = (float)consts::M_TO_KM;
+    const float end = (float)std::clamp((b.life - b.t) / 5.0, 0.0, 1.0);
+    const RVec3 core = view.at(b.core.r), up = ViewSpace::dir(b.at);
+    // With less detail there are fewer, bigger billows. The ones to go shrink away first.
+    const float keep = share * (float)b.clouds.size(), wide = 1.0f / std::cbrt(share);
+
+    auto put = [&](const Vec3& r, float radius, const RVec3& inward, float heat, float seed, float roll, float burnt, bool dust) {
+        const RVec3 at = view.at(r);
+        // Around the camera it opens up, which would only see it from inside.
+        const float gap = distance(at, cam.position) / (radius * km);
+        burnt = std::max({ burnt, 1.0f - end, 1.0f - smoothstep(1.2f, 2.2f, gap) });
+        if (burnt < 1.0f) frame_.gas.push_back({ at, radius * km, inward, heat, seed, roll, burnt, dust ? 1.0f : 0.0f });
+    };
+
+    for (size_t i = 0; i < b.clouds.size(); ++i) {
+        const Cloud& c = b.clouds[i];
+        const float fit = std::clamp(keep - (float)((i * 37) % b.clouds.size()), 0.0f, 1.0f);
+        if (fit <= 0.0f) continue;
+        const float age = (float)(b.t - c.born), grown = (float)swell(age, b.te, b.air), q = age / (float)(b.t_fire * c.cool);
+        const float radius = c.R * c.size * wide * fit * (0.25f + 0.75f * grown + 0.75f * std::sqrt(q) * std::min(1.0f, 4.0f * (float)b.air));
+        const Vec3  mid = c.b.r;
+        Vec3 r = mid + c.off * (c.R * grown);
+        const double low = 0.45 * radius - altitudeOf(r);
+        if (low > 0) r += r.unit() * low;
+        const float heat  = 1.5f * std::exp(-age / 0.09f) + 0.25f * std::exp(-age / 0.7f) + 0.96f * std::exp(-1.35f * q);
+        const float burnt = std::max(smoothstep(0.32f, 1.0f, age / c.life), smoothstep(1.1f, 2.6f, grown));
+        // The fire's middle is below the smoke it feeds.
+        const RVec3 in = rmath::normalize(rmath::add(rmath::sub(core, view.at(r)), up, -0.25f * (float)b.R * km));
+        put(r, radius, in, heat, c.seed, 1.6f * std::log(1.0f + 1.3f * age), burnt, false);
+    }
+    for (const Puff& p : b.puffs) {
+        const float age = (float)(b.t - p.born), q = age / p.life;
+        if (age <= 0.0f) continue;
+        const float radius = p.size * (p.dust ? 0.4f + 1.9f * std::sqrt(q) : 0.30f + 0.5f * std::min(1.0f, 3.0f * age) + 1.7f * std::sqrt(q));
+        const RVec3 in = p.b.v.mag() > 0.1 ? rmath::scaled(ViewSpace::dir(p.b.v), -1.0f) : rmath::scaled(up, -1.0f);
+        put(p.b.r, radius, in, p.heat * std::exp(-age * (p.dust ? 1.0f : 1.5f)), p.seed, 0.5f * age, smoothstep(p.dust ? 0.0f : 0.1f, 1.0f, q), p.dust);
     }
 }
 
-void Explosions::drawLines(const Scene& s, const Blast& b) {
+void Explosions::addWaves(const Blast& b, const ViewSpace& view, const RCamera& cam) {
+    const float km = (float)consts::M_TO_KM, R = (float)b.R * km, air = (float)b.air, t = (float)b.t;
+    const RVec3 at = view.at(b.at), core = view.at(b.core.r), axis = ViewSpace::dir(b.axis);
+    const float end = (float)std::clamp((b.life - b.t) / 5.0, 0.0, 1.0);
+
+    // Shock wave: a sphere of squeezed air.
+    const float Rs = shockRadius(b) * km, thin = 2.2f * R / Rs;
+    const float shock = std::min(1.0f, thin * std::sqrt(thin)) * std::sqrt(air) * (1.0f - smoothstep(1.5f, 4.0f, t));
+    if (shock > 0.015f) {
+        frame_.waves.push_back({ at, Rs, shock });
+        // Gone before it reaches the camera, which would sit inside its wire.
+        const float clear = smoothstep(1.0f, 1.5f, distance(at, cam.position) / Rs);
+        if (clear > 0.0f) frame_.shells.push_back({ at, Rs, axis, 0.0f, shock * clear, 0.0f, 0.0f, false });
+    }
+
+    // With no air to hold it the gas leaves as thin bubbles, drawn out along its momentum.
+    const float vac = 1.0f - smoothstep(0.0f, 0.22f, air);
+    if (vac <= 0.0f) return;
+    constexpr float speed[3] = { 0.13f, 0.42f, 1.15f };
+    for (int i = 0; i < 3; ++i) {
+        const float grown = 0.4f + speed[i] * (float)swell(t, b.te, b.air), radius = R * grown;
+        const float clear = smoothstep(0.9f, 1.6f, distance(core, cam.position) / radius);
+        const float power = vac * end * clear * smoothstep(0.05f, 0.5f, t) * smoothstep(0.3f, 1.4f, grown) * std::min(1.0f, std::pow(3.6f / grown, 1.1f));
+        if (power < 0.01f) continue;
+        frame_.shells.push_back({ core, radius, axis, 1.1f * (float)b.focus, power, (0.72f - 0.16f * i) * std::exp(-t / (float)(b.te * (22.0 - 8.0 * i))),
+                                  (float)(b.rocket.id % 17) + 5.3f * i, true });
+    }
+}
+
+void Explosions::addBursts(const Blast& b, const ViewSpace& view, const RCamera& cam, float share) {
     const float km = (float)consts::M_TO_KM;
-    std::vector<LineVertex>& out = frame_.lines;
-    const RVec3 at = s.view.at(b.at), core = s.view.at(b.core.r), up = ViewSpace::dir(b.at);
-    const float R = (float)b.R * km, t = (float)b.t, air = (float)b.air;
-    RVec3 e1, e2;
+    const RVec3 ahead = rmath::normalize(rmath::sub(cam.target, cam.position));
+    const float wide = std::tan(cam.fovy * 0.00872665f);
+    auto turned = [](const Vec3& v) { return toF(ViewSpace::turn(v)); };
 
-    // Sparks are streaks along their motion as seen from the wreck.
-    for (const Spark& p : b.sparks) {
-        const float q = (float)((b.t - p.born) / p.life);
-        const RColor c = fireColor(1.0f - 0.8f * q);
-        const RVec3 head = s.view.at(p.b.r);
-        out.push_back({ head, faded(c, 1.4f * (1.0f - q)) });
-        out.push_back({ s.view.at(p.b.r - (p.b.v - b.core.v) * std::min(0.07, b.t - p.born)), faded(c, 0.0f) });
-    }
+    for (const Burst& p : b.bursts) {
+        const float age = (float)(b.t - p.born), q = age / p.life;
+        const bool  main = &p == &b.bursts.front();
+        const Vec3  g = p.fall_v / std::max(b.t - p.born, 1e-6);
+        ExplosionFrame::Sparks s;
+        s.at     = view.at(p.b.r);
+        s.core   = view.at(b.core.r);
+        s.v      = turned(p.b.v);
+        s.v_core = turned(b.core.v);
+        s.kick   = turned(p.kick);
+        s.fall   = turned(p.fall);
+        s.axis   = ViewSpace::dir(b.axis);
+        s.focus  = main ? (float)b.focus : 0.0f;
+        s.splash = main ? (float)b.splash : 0.0f;
+        s.up     = ViewSpace::dir(p.b.r);
+        s.height = (float)altitudeOf(p.b.r);
+        s.core_height = (float)altitudeOf(b.core.r);
+        s.g      = std::max((float)g.mag(), 1e-3f);
+        s.air    = (float)b.air;
+        s.scatter = main ? (float)std::min(0.12 * b.dv, 400.0) : 0.0f;
+        s.age    = age;
+        s.life   = p.life;
+        s.R      = (float)p.R;
+        s.seed   = p.seed;
+        s.streamers = q < 1.25f ? (int)std::ceil(p.streamers * share) : 0;
+        s.sparks    = q < 0.65f ? (int)std::ceil(p.sparks * share) : 0;
+        s.embers    = q < 3.0f && share > 0.4f ? (int)(p.embers * share) : 0;
+        if (s.streamers + s.sparks + s.embers > 0) frame_.sparks.push_back(s);
 
-    // Smoke behind the burning pieces, in the same uneven rings as the exhaust.
-    for (const Smoke& p : b.smoke) {
-        const float age = (float)(b.t - p.born), q = age / kSmokeLife;
-        const float alpha = 0.6f * (1.0f - q) * (1.0f - q) * std::min(1.0f, 4.0f * (float)std::sqrt(b.air));
-        square(ViewSpace::dir(p.axis), e1, e2);
-        ring(s.view.at(p.r), e1, e2, R * (0.02f + 0.09f * std::sqrt(q)) / std::cbrt(air), faded(fireColor(0.75f * std::exp(-age * 2.2f)), alpha),
-             0.12f + 0.25f * q, p.seed);
-    }
-
-    // Flash: a burst of rays, never smaller than a bright star so a far one still shows.
-    for (const Flash& f : b.flashes) {
-        const float age = (float)(b.t - f.born), level = std::exp(-age / 0.09f);
-        const RVec3 c = s.view.at(f.b.r + f.b.v * age);
-        const float len = std::max(f.R * km * 1.9f, s.Range(c) * 0.03f) * (0.5f + 2.0f * age);
+        // Flash: a burst of rays, never smaller than a bright star so a far one still shows.
+        if (age > 0.6f) continue;
+        const float level = std::exp(-age / 0.10f);
+        const RVec3 c = view.at(p.b.r + b.core.v * age);
+        const float d = distance(c, cam.position);
+        const float len = std::max((float)p.R * km * 1.9f, d * wide * 0.05f) * (0.5f + 2.0f * age);
         for (int i = 0; i < 44; ++i) {
             const float z = 1.0f - 2.0f * (i + 0.5f) / 44, r = std::sqrt(1.0f - z * z), a = 2.399963f * i;
-            const RVec3 d = { r * std::cos(a), z, r * std::sin(a) };
-            const float l = len * (0.45f + 0.55f * std::fabs(std::sin(i * 12.9f + f.R)));
-            out.push_back({ c, faded({ 255, 250, 235, 255 }, level * 1.3f) });
-            out.push_back({ rmath::add(c, d, l), faded({ 255, 190, 90, 255 }, 0.0f) });
+            const RVec3 way = { r * std::cos(a), z, r * std::sin(a) };
+            const float l = len * (0.45f + 0.55f * std::fabs(std::sin(i * 12.9f + p.seed)));
+            frame_.lines.push_back({ c, { 255, 236, 200, (unsigned char)(255.0f * level) } });
+            frame_.lines.push_back({ rmath::add(c, way, l), { 255, 150, 60, 0 } });
         }
-    }
-
-    // Shock wave: a sphere of squeezed air, seen only at its rim, and as a circle
-    // running out along the ground where it touches.
-    const float Rs = shockRadius(b) * km, thin = 2.4f * R / Rs;
-    const float shock = std::min(1.0f, thin * thin) * std::sqrt(air);
-    if (shock > 0.02f) {
-        const RVec3 eye = rmath::sub(s.cam.position, at);
-        const float d = rmath::length(eye);
-        if (Rs < 0.97f * d) {
-            // The rim of a sphere sits a little toward the eye.
-            const float along = Rs * Rs / d, r = Rs * std::sqrt(1.0f - Rs * Rs / (d * d));
-            const RVec3 n = rmath::normalize(eye);
-            square(n, e1, e2);
-            for (float k : { 1.0f, 0.975f }) ring(rmath::add(at, n, along), e1, e2, r * k, faded({ 205, 225, 255, 255 }, shock * k * 0.8f), 0, 0);
-        }
-        const float h = (float)altitudeOf(b.at) * km;
-        if (Rs > h) {
-            square(up, e1, e2);
-            const float r = std::sqrt(Rs * Rs - h * h);
-            for (float k : { 1.0f, 0.95f }) ring(rmath::add(at, up, 0.0005f - h), e1, e2, r * k, faded({ 205, 225, 255, 255 }, shock * k), 0, 0);
-        }
-    }
-
-    // In vacuum the gas leaves as a thin shell, and a hard hit throws a flat fan of
-    // spray out square to the line the two rockets met along.
-    const float vac = 1.0f - std::min(1.0f, 8.0f * air);
-    if (vac > 0.0f) {
-        const float grown = R * (0.3f + t / (float)b.te), fade = vac * std::min(1.0f, std::pow(3.0f * R / grown, 1.5f));
-        const RVec3 n = rmath::normalize(rmath::sub(s.cam.position, core));
-        square(n, e1, e2);
-        if (fade > 0.02f) for (float k : { 1.0f, 0.93f }) ring(core, e1, e2, grown * k, faded({ 255, 205, 150, 255 }, 0.5f * fade * k), 0, 0);
-        if (b.dv > 300.0 && fade > 0.02f) {
-            square(ViewSpace::dir(b.axis), e1, e2);
-            for (int i = 0; i < 160; ++i) {
-                const float a = (float)consts::TAU * (i + 0.6f * std::sin(i * 7.7f)) / 160, j = 0.5f + 0.5f * std::sin(i * 78.2f);
-                const RVec3 d = rmath::add(rmath::scaled(e1, std::cos(a)), e2, std::sin(a));
-                out.push_back({ rmath::add(core, d, grown * (1.5f + 0.7f * j)), faded({ 255, 240, 215, 255 }, fade) });
-                out.push_back({ rmath::add(core, d, grown * (1.0f + 0.3f * j)), faded({ 255, 150, 60, 255 }, 0.0f) });
-            }
-        }
+        if (rmath::dot(rmath::sub(c, cam.position), ahead) > 0.0f)
+            frame_.dim = std::min(frame_.dim, 1.0f - 0.6f * level * std::min(1.0f, 1.6f * (float)p.R * km / (d * wide)));
+        ExplosionFrame::Light flash{ c, 0.8f * (float)p.R * km, {} };
+        glowOf(1.0f, 7.0f * level, flash.color);
+        frame_.lights.push_back(flash);
     }
 }
 
-void Explosions::Draw(const Scene& s) {
-    frame_.pieces.clear();
-    frame_.clouds.clear();
-    frame_.lines.clear();
-    for (const Blast& b : blasts_) {
-        const float end = std::min(1.0f, (float)(b.life - b.t) / 3.0f);
-        for (const Piece& p : b.pieces) {
-            const RMat4 turn = rmath::mul(rmath::viewBasis((float)consts::M_TO_KM), rmath::fromQuat(p.q.w, p.q.x, p.q.y, p.q.z));
-            const RVec3 c = s.view.at(p.b.r);
-            frame_.pieces.push_back({ b.first_shape + p.shape, &b.shapes[p.shape], rmath::mul(rmath::translate(c), turn), c,
-                                      p.size * (float)consts::M_TO_KM, metal(p.heat * std::exp(-(float)b.t / p.cool), end) });
-        }
-        for (const Cloud& c : b.clouds) {
-            const float age = (float)(b.t - c.born), grown = (float)swell(age, b.te, b.air), q = age / (float)(b.t_fire * c.cool);
-            const float radius = c.R * c.size * (0.2f + 0.8f * grown + 0.55f * std::sqrt(q) * std::min(1.0f, 4.0f * (float)b.air));
-            Vec3 r = c.b.r + c.dir * (c.R * c.spread * grown);
-            const double low = 0.45 * radius - altitudeOf(r);
-            if (low > 0) r += r.unit() * low;
-            // It thins as it swells past its usual size, around the camera (which would only
-            // see fog from inside), and at the end.
-            const RVec3 at = s.view.at(r);
-            const float gap  = rmath::length(rmath::sub(at, s.cam.position)) / (radius * (float)consts::M_TO_KM);
-            const float thin = std::min(1.0f, std::pow(2.0f / std::max(grown, 0.01f), 2.4f));
-            const float alpha = thin * end * smoothstep(1.1f, 2.4f, gap) * (1.0f - smoothstep(0.35f, 1.0f, age / (float)b.life));
-            if (alpha < 0.01f) continue;
-            const float heat = 0.4f * std::exp(-age / 0.2f) + 0.86f * std::exp(-1.5f * q);
-            frame_.clouds.push_back({ at, radius * (float)consts::M_TO_KM, heat, alpha, c.seed, age });
-        }
-        drawLines(s, b);
+void Explosions::addPieces(const Blast& b, const ViewSpace& view) {
+    const float end = std::min(1.0f, (float)(b.life - b.t) / 3.0f);
+    for (const Piece& p : b.pieces) {
+        const RMat4 turn = rmath::mul(rmath::viewBasis((float)consts::M_TO_KM), rmath::fromQuat(p.q.w, p.q.x, p.q.y, p.q.z));
+        const RVec3 c = view.at(p.b.r);
+        frame_.pieces.push_back({ b.first_shape + p.shape, &b.shapes[p.shape], rmath::mul(rmath::translate(c), turn), c,
+                                  p.size * (float)consts::M_TO_KM, p.heat * std::exp(-(float)b.t / p.cool), end });
     }
-    auto range = [&](const RVec3& p) { return rmath::length(rmath::sub(p, s.cam.position)); };
-    std::sort(frame_.clouds.begin(), frame_.clouds.end(),
-              [&](const ExplosionFrame::Cloud& x, const ExplosionFrame::Cloud& y) { return range(x.center) > range(y.center); });
-    s.backend.DrawExplosions(frame_);
+}
+
+const ExplosionFrame* Explosions::Build(const ViewSpace& view, const RCamera& cam, const RVec3* sun, int selected) {
+    if (blasts_.empty()) return nullptr;
+    frame_.pieces.clear();
+    frame_.gas.clear();
+    frame_.shells.clear();
+    frame_.sparks.clear();
+    frame_.lines.clear();
+    frame_.lights.clear();
+    frame_.waves.clear();
+    frame_.dim = 1.0f;
+    frame_.up  = ViewSpace::dir(blasts_.back().at);
+    frame_.day = sun ? smoothstep(-0.12f, 0.15f, rmath::dot(*sun, ViewSpace::dir(blasts_.back().at))) : 0.7f;
+
+    // Detail follows size on screen, within a budget that the one being watched gets first pick of.
+    const float wide = std::tan(cam.fovy * 0.00872665f), km = (float)consts::M_TO_KM;
+    std::vector<float> share;
+    float want = 0.0f, first = 0.0f;
+    for (const Blast& b : blasts_) {
+        const float grown = std::min(1.5f, 0.3f + (float)swell(b.t, b.te, b.air));
+        const float size  = (float)b.R * km * grown / std::max(distance(view.at(b.core.r), cam.position) * wide, 1e-6f);
+        const bool  own   = b.rocket.id == selected;
+        share.push_back(own ? 1.0f : std::clamp(5.0f * size, 0.15f, 1.0f));
+        (own ? first : want) += share.back() * (float)b.clouds.size();
+    }
+    const float squeeze = std::min(1.0f, (kMaxGas - first) / std::max(want, 1.0f));
+
+    for (size_t i = 0; i < blasts_.size(); ++i) {
+        const Blast& b = blasts_[i];
+        const float detail = b.rocket.id == selected ? share[i] : std::max(share[i] * squeeze, 0.1f);
+        addGas(b, view, cam, detail);
+        addWaves(b, view, cam);
+        addBursts(b, view, cam, detail);
+        addPieces(b, view);
+
+        // The fire lights up what is around it. In vacuum it's over as soon as it has spread.
+        const float t = (float)b.t, grown = (float)swell(t, b.te, b.air);
+        const float heat = std::exp(-1.1f * t / (float)b.t_fire) / (1.0f + std::max(0.0f, grown - 1.0f) * 1.5f);
+        const float flicker = 1.0f + 0.10f * std::sin(t * 17.0f + b.rocket.id) + 0.07f * std::sin(t * 41.0f);
+        ExplosionFrame::Light l{ view.at(b.core.r), (float)b.R * km * std::min(0.3f + 0.6f * grown, 1.2f), {} };
+        glowOf(0.75f * heat, 1.9f * heat * flicker, l.color);
+        if (l.color[0] > 0.01f) frame_.lights.push_back(l);
+    }
+
+    // Only the strongest few of these count. The next one down is taken off them all, so none pops in.
+    auto strongest = [](auto& all, size_t most, auto strength, auto scale) {
+        std::sort(all.begin(), all.end(), [&](const auto& x, const auto& y) { return strength(x) > strength(y); });
+        if (all.size() <= most) return;
+        const float floor = strength(all[most]);
+        all.resize(most);
+        for (auto& x : all) scale(x, 1.0f - floor / std::max(strength(x), 1e-9f));
+    };
+    auto near = [&](const RVec3& c, float size) { const float d = distance(c, cam.position); return size * size / (d * d + size * size); };
+    strongest(frame_.lights, kMaxLights, [&](const ExplosionFrame::Light& l) { return l.color[0] * near(l.center, l.size); },
+              [](ExplosionFrame::Light& l, float k) { for (float& c : l.color) c *= k; });
+    strongest(frame_.waves, kMaxWaves, [](const ExplosionFrame::Wave& w) { return w.power; }, [](ExplosionFrame::Wave& w, float k) { w.power *= k; });
+    strongest(frame_.shells, kMaxShells, [&](const ExplosionFrame::Shell& x) { return x.power * near(x.center, x.radius); },
+              [](ExplosionFrame::Shell& x, float k) { x.power *= k; });
+    return &frame_;
 }
 
 }

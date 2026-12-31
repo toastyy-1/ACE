@@ -5,6 +5,7 @@
 #include "coastline.hpp"
 #include "earth.hpp"
 #include "explosion.hpp"
+#include "glow.hpp"
 #include "ground.hpp"
 #include "hud.hpp"
 #include "models.hpp"
@@ -13,11 +14,11 @@
 
 namespace renderer {
 
-// Lightweight raylib backend (`make`): no bgfx, no textures, no shaders beyond
-// one tiny wireframe program. Every solid is drawn as its hidden-line outline
-// (wire.hpp), the Earth as an LOD grid over a solid, smooth sphere (earth.hpp), the
-// sun and moon where they really are (sky.hpp), and the overlays the renderer
-// submits as lines are streamed straight to the GPU.
+// Lightweight raylib backend (`make`): no bgfx, no textures. Every solid is drawn as
+// its hidden-line outline (wire.hpp), the Earth as an LOD grid over a solid, smooth
+// sphere (earth.hpp), the sun and moon where they really are (sky.hpp), and the overlays
+// the renderer submits as lines are streamed straight to the GPU. Explosions have their
+// own shaders (explosion.hpp) and may be brighter than white (glow.hpp).
 // Styled after aircraft displays (theme.hpp, hud.hpp).
 class RaylibBackend : public RenderBackend {
 public:
@@ -47,6 +48,7 @@ public:
     void DrawLines(const LineVertex* v, size_t count, float width, bool on_top) override;
     void DrawRocket(const RocketFrame& f) override;
     void DrawEarth(const EarthFrame& f) override;
+    void SetExplosions(const ExplosionFrame& f) override;
     void DrawExplosions(const ExplosionFrame& f) override;
     void DrawSky(const SkyFrame& f) override;
     void DrawLabel(const RVec3& pos, const char* text, RColor c, bool left) override;
@@ -87,6 +89,8 @@ private:
     GroundMarks ground_;
     RocketModel rocket_;
     ExplosionModel explosion_;
+    Glow        glow_;
+    const ExplosionFrame* blasts_ = nullptr;   // this frame's, null when nothing is exploding
     DisplayHud  hud_;
 };
 

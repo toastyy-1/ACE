@@ -92,7 +92,14 @@ void Renderer::drawFrame(double dt) {
     const float toFocus = rmath::length(rmath::sub(cam.position, cam.target));
     backend_.SetClipPlanes(std::max(std::min(toEarth - R, toFocus - 0.02f) * 0.5f, 0.001f), toEarth + 2.5f * R);
 
+    // Built first: the light of an explosion falls on everything else.
+    RVec3 sun{};
+    const bool has_sun = have_ephem_ && !rockets_.empty();
+    if (has_sun) sun = ViewSpace::dir(eci_to_ecef(ephem_.sun(rockets_[primary_].t), rockets_[primary_].t));
+    const ExplosionFrame* blasts = explosions_.Build(view, cam, has_sun ? &sun : nullptr, primary_id_);
+
     backend_.BeginFrame(kBlack);
+    if (blasts) backend_.SetExplosions(*blasts);
     backend_.Begin3D(cam);
     drawSky(s);
     drawEarth(s);
@@ -105,7 +112,7 @@ void Renderer::drawFrame(double dt) {
     if (toggles_[kPath].on)       trails_.Draw(s);
     if (toggles_[kEffects].on)    effects_.Draw(s);
     drawRockets(s);
-    explosions_.Draw(s);
+    if (blasts) backend_.DrawExplosions(*blasts);
     if (toggles_[kForces].on)     overlays_.DrawForces(s);
     if (toggles_[kFins].on)       overlays_.DrawFins(s);
     backend_.End3D();
