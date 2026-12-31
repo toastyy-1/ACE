@@ -1,7 +1,7 @@
 // Analysis > Batch: statistics over the samples of a Monte Carlo, a sweep or a sensitivity study
 
 import { h, api, report, number } from "./ui.js";
-import { Chart, barTable, displayUnit, format, legend, quantity, rowAt } from "./chart.js";
+import { Chart, barTable, displayUnit, format, legend, quantity, rowAt, saveButtons } from "./chart.js";
 import { parseSpec, specInput } from "./spec_input.js";
 
 const ACTIVE = ["queued", "building", "running"];
@@ -79,9 +79,9 @@ export function batchView(shared) {
       if (chart.data.series.filter(s => s.alpha === undefined).length > 1) legend(keys, chart, toggled); else keys.replaceChildren();
       at.textContent = "";
     };
-    const png = h("button", { onclick: () => chart.save(chart.data.title, `${info()?.label || state.batch}_${chart.data.title}.png`) }, "PNG");
+    const save = h("span", { className: "row" }, saveButtons(chart, () => ({ title: chart.data.title, start: info()?.label || state.batch })));
     const reset = () => { chart.yZoom.clear(); chart.xZoom = null; };
-    return { el: h("div", {}, h("div", { className: "legend" }, keys, at), box), chart, set, png, reset };
+    return { el: h("div", {}, h("div", { className: "legend" }, keys, at), box), chart, set, save, reset };
   }
 
   // summary
@@ -131,7 +131,7 @@ export function batchView(shared) {
     const { x, y } = hit.series, i = hit.index, c = column(state.metric), all = y.reduce((a, b) => a + b, 0);
     return `${y[i]} of ${all} samples from ${say(x[i], c)} to ${say(x[i + 1], c)}`;
   } });
-  const histogram = panel("Histogram", { controls: [h("label", {}, "Mark ", markers), h("label", {}, "Bins ", bins), histPlot.png], body: histPlot.el,
+  const histogram = panel("Histogram", { controls: [h("label", {}, "Mark ", markers), h("label", {}, "Bins ", bins), histPlot.save], body: histPlot.el,
     draw: async current => {
       const c = column(state.metric), { edges, counts, stats: s, unit } = await ask("histogram", { column: c.name, bins: bins.valueAsNumber || null });
       if (!current()) return;
@@ -166,7 +166,7 @@ export function batchView(shared) {
     submit: text => { if (text === timeSpec || !text) return; timeSpec = text; timePlot.reset(); overTime.draw(); } });
   const timeBody = h("div", {}, timeInput.el, timePlot.el);
   timeBody.dataset.keep = true;
-  const overTime = panel("All samples", { controls: [h("label", {}, showLines, linesText), h("label", {}, showBand, "Median, 5 to 95%"), timePlot.png],
+  const overTime = panel("All samples", { controls: [h("label", {}, showLines, linesText), h("label", {}, showBand, "Median, 5 to 95%"), timePlot.save],
     body: timeBody, draw: async current => {
       const plot = await ask("plot", { spec: timeSpec });
       if (!current()) return;
@@ -178,9 +178,9 @@ export function batchView(shared) {
       linesText.textContent = drawn < all ? `Lines (${drawn} of ${all})` : "Lines";
       timePlot.set({ title: overTime.heading.textContent, height: 300, x: { label: plot.x.is_time ? "time" : plot.x.label, unit: plot.x.unit, isTime: plot.x.is_time },
         series: [
-          ...lines.map(s => ({ ...s, name: nameOf(s.y_index), label: s.source, color: ys.length > 1 ? color(s.y_index) : "text-2", alpha: 0.25, width: 1 })),
+          ...lines.map(s => ({ ...s, name: nameOf(s.y_index), group: ys.length > 1 ? nameOf(s.y_index) : "samples", label: s.source, color: ys.length > 1 ? color(s.y_index) : "text-2", alpha: 0.25, width: 1 })),
           ...bands.map((b, i) => ({ label: bands.length > 1 ? `${b.label}, median` : "median", unit: b.unit, plain: b.plain, x: b.x, y: b.p50, color: color(i), width: 2.25 }))],
-        bands: bands.map((b, i) => ({ unit: b.unit, x: b.x, low: b.p05, high: b.p95, middle: b.p50, name: b.label, plain: b.plain, color: color(i) })) });
+        bands: bands.map((b, i) => ({ unit: b.unit, x: b.x, low: b.p05, high: b.p95, middle: b.p50, name: b.label, label: bands.length > 1 ? `${b.label}, 5 to 95%` : "5 to 95%", plain: b.plain, color: color(i) })) });
       return (plot.problems ?? []).join("  ·  ");
     } });
 
@@ -197,7 +197,7 @@ export function batchView(shared) {
       const s = hit.series, x = column(scatterX.value), y = column(scatterY.value || state.metric);
       return `sample ${s.rows[hit.index].sample}: ${x.label} ${say(s.x[hit.index], x)}, ${y.label} ${say(s.y[hit.index], y)}`;
     } });
-  const scatter = panel("Scatter", { controls: [scatterPlot.png],
+  const scatter = panel("Scatter", { controls: [scatterPlot.save],
     body: h("div", {}, h("div", { className: "row" }, h("label", {}, "X ", scatterX), h("label", {}, "Y ", scatterY), h("label", {}, "Colour by ", scatterColor), h("label", {}, fitLine, "Fit")), scatterPlot.el, fitText),
     draw: () => {
       const x = column(scatterX.value), y = column(scatterY.value || state.metric);
@@ -261,7 +261,7 @@ export function batchView(shared) {
     onPick: (s, i) => openSample(s.rows[i]),
     describe: (t, hit) => hit ? `sample ${hit.series.rows[hit.index].sample}: ${quantity(hit.series.x[hit.index], "m", {})} cross-range, ${quantity(hit.series.y[hit.index], "m", {})} downrange` : "" });
   const airborne = h("p", { className: "warn small" });
-  const landing = panel("Landing dispersion", { controls: [h("label", {}, "Around ", about), landingPlot.png], body: h("div", {}, airborne, landingPlot.el), draw: async current => {
+  const landing = panel("Landing dispersion", { controls: [h("label", {}, "Around ", about), landingPlot.save], body: h("div", {}, airborne, landingPlot.el), draw: async current => {
     const d = await ask("dispersion", { about: about.value });
     if (!current()) return;
     if (!d.points.length) return "No positions";
@@ -277,11 +277,11 @@ export function batchView(shared) {
   const sweepBody = h("div", { className: "scroll" }), sweepPlot = plotBox({
     onPick: (s, i) => openSample(s.rows[i]),
     describe: (t, hit) => { const p = parameters()[0], c = column(state.metric); return hit?.series.rows ? `sample ${hit.series.rows[hit.index].sample}: ${p.label} ${say(hit.series.x[hit.index], p)}, ${c.label} ${say(hit.series.y[hit.index], c)}` : ""; } });
-  const sweep = panel("Sweep", { controls: [sweepPlot.png], wide: true, body: h("div", {}, sweepPlot.el, sweepBody), draw: () => {
+  const sweep = panel("Sweep", { controls: [sweepPlot.save], wide: true, body: h("div", {}, sweepPlot.el, sweepBody), draw: () => {
     const c = column(state.metric), axes = sweepAxes();
     sweep.el.hidden = !axes;
     if (!axes) return;
-    sweepPlot.el.hidden = sweepPlot.png.hidden = axes.length !== 1;
+    sweepPlot.el.hidden = sweepPlot.save.hidden = axes.length !== 1;
     sweepBody.hidden = axes.length !== 2;
     sweep.heading.textContent = `Sweep: ${c.label} over ${axes.map(a => a.label).join(" and ")}`;
     if (axes.length === 1) {

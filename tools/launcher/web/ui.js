@@ -7,14 +7,22 @@ export function h(tag, props = {}, ...children) {
   return el;
 }
 
-/** GET without a body, POST with one. Throws the server's error text; error.status is the HTTP status. */
-export async function api(path, body) {
+async function request(path, body) {
   const options = body && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
   let res;
   try { res = await fetch(path, options); } catch { throw new Error("Lost the connection to launcher.py. Start it again to keep going."); }
-  const json = await res.json();
-  if (!res.ok) throw Object.assign(new Error(json.error), { status: res.status });
-  return json;
+  if (!res.ok) throw Object.assign(new Error((await res.json()).error), { status: res.status });
+  return res;
+}
+
+/** GET without a body, POST with one. Throws the server's error text; error.status is the HTTP status. */
+export const api = async (path, body) => (await request(path, body)).json();
+
+/** Posts body and saves the answer as a file. */
+export async function download(path, body, filename) {
+  const url = URL.createObjectURL(await (await request(path, body)).blob());
+  h("a", { href: url, download: filename.replace(/[^\w.-]+/g, "_") }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
 const errors = new Map();

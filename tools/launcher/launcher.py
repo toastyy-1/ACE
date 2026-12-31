@@ -5,7 +5,7 @@
   python3 tools/launcher/launcher.py --browser    use a normal browser tab
   python3 tools/launcher/launcher.py --no-window  only print the address
 
-The first start installs numpy and ruamel.yaml into build/launcher-venv.
+The first start installs numpy, ruamel.yaml and matplotlib into build/launcher-venv.
 """
 
 import argparse
@@ -22,7 +22,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 VENV = HERE.parents[1] / "build" / "launcher-venv"
-NEEDED = ("numpy", "ruamel.yaml")
+NEEDED = ("numpy", "ruamel.yaml", "matplotlib")
 # browsers that can open a page as a plain window, without tabs or an address bar
 APP_BROWSERS = ("chromium", "chromium-browser", "google-chrome", "google-chrome-stable", "brave-browser", "microsoft-edge")
 
@@ -42,7 +42,8 @@ def use_venv():
             if not python.exists():
                 print(f"first start: setting up {VENV}", flush=True)
                 subprocess.run([sys.executable, "-m", "venv", str(VENV)], check=True)
-            if subprocess.run([python, "-c", "import numpy, ruamel.yaml"], capture_output=True).returncode != 0:
+            if subprocess.run([python, "-c", f"import {', '.join(NEEDED)}"], capture_output=True).returncode != 0:
+                print(f"installing {', '.join(NEEDED)}", flush=True)
                 subprocess.run([python, "-m", "pip", "install", "-q", "--disable-pip-version-check", "-r", str(HERE / "requirements.txt")], check=True)
             os.execv(python, [str(python), *sys.argv])
         except (OSError, subprocess.CalledProcessError) as e:

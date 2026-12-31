@@ -218,6 +218,10 @@ class Pages(unittest.TestCase):
         self.click("Open in analysis")
         self.wait(lambda: self.visible("#analysis .flight canvas") >= 4)
 
+        # saved plots are drawn by matplotlib
+        self.assertEqual(self.saved("PNG", "#analysis .flight .card"), "image/png")
+        self.assertEqual(self.saved("PDF", "#analysis .flight .card"), "application/pdf")
+
         # drag to zoom, then take it back
         plot = self.find("#analysis .flight .plot")
         webdriver.ActionChains(self.browser).move_to_element(plot).click_and_hold().move_by_offset(80, 0).release().perform()
@@ -256,6 +260,16 @@ class Pages(unittest.TestCase):
         self.wait(lambda: "12 of 12 samples" in self.find("#analysis").text)
         self.wait(lambda: self.visible("#analysis .batch canvas") >= 6)
         self.assertIn("Max altitude", self.find("#analysis .batch table").text)
+        for title in ("Histogram", "All samples", "Scatter", "Landing"):
+            card = next(e for e in self.browser.find_elements(By.CSS_SELECTOR, "#analysis .batch .card") if e.text.startswith(title))
+            self.assertEqual(self.saved("PNG", card), "image/png", title)
+
+    def saved(self, button, card):
+        """Clicks a button that saves a file, and returns the file's type."""
+        self.browser.execute_script("window.savedType = null; const make = URL.createObjectURL; URL.createObjectURL = blob => { savedType = blob.type; URL.createObjectURL = make; return make.call(URL, blob); }")
+        card = self.find(card) if isinstance(card, str) else card
+        self.browser.execute_script("arguments[0].click()", card.find_element(By.XPATH, f".//button[text()='{button}']"))
+        return self.wait(lambda: self.browser.execute_script("return window.savedType")).split(";")[0]
 
     def columns_box(self, name):
         return self.wait(lambda: next(e for e in self.browser.find_elements(By.CSS_SELECTOR, ".columnsdialog label") if e.text == name)

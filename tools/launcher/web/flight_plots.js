@@ -1,7 +1,7 @@
 // Analysis > Flight: plots of one or several flights
 
 import { h, api, attempt, report, debounce, ago } from "./ui.js";
-import { Chart, format, legend, quantity } from "./chart.js";
+import { Chart, format, legend, quantity, saveButtons } from "./chart.js";
 import { parseItem, parseSpec, formatSpec, parseDefinition, usesAny, specInput } from "./spec_input.js";
 
 const CUSTOM = "Custom"; // view for loose plots, always there
@@ -191,16 +191,16 @@ export function flightView(shared) {
     card.legend = h("span");
     card.at = h("div", { className: "at dim" });
     card.plot = h("div", { className: "plot" });
+    card.chart = new Chart(card.plot, { onHover: hover, onZoom: range => zoomAll(card.xKey, range) });
     card.dots = h("button", { onclick: () => switchDots(card) }, "Dots");
     card.wide = h("button", { onclick: () => card.wide.setAttribute("aria-pressed", card.el.classList.toggle("wide")) }, "Wide");
     card.el = h("article", { className: "panel card" },
       h("div", { className: "row top" }, card.title, card.dots, card.wide,
-        h("button", { onclick: () => card.chart.save(card.title.textContent, `${state.selected.map(nameOf).join("_")}_${card.title.textContent}.png`) }, "PNG"),
+        saveButtons(card.chart, () => ({ title: card.title.textContent, start: state.selected.map(nameOf).join("_") })),
         h("button", { onclick: () => removeCard(card) }, "Remove")),
       text.el, card.note, h("div", { className: "legend" }, card.legend, card.at), card.plot);
     card.el.addEventListener("pointerdown", () => setActive(card));
     card.el.addEventListener("focusin", () => setActive(card));
-    card.chart = new Chart(card.plot, { onHover: hover, onZoom: range => zoomAll(card.xKey, range) });
     readSpec(card);
     return card;
   }
@@ -311,7 +311,7 @@ export function flightView(shared) {
     const series = plot.series.filter(s => s.y_index < MAX_LINES).map(s => {
       const flight = sources.indexOf(s.source), key = `${s.y_index}/${s.source}`, name = ys[s.y_index]?.label ?? s.label;
       return {
-        ...s, key, mark, size: 2, hidden: card.hidden.has(key),
+        ...s, key, name, mark, size: 2, hidden: card.hidden.has(key),
         label: byFlight ? labelOf(s.source) : sources.length > 1 ? `${name} · ${labelOf(s.source)}` : name,
         color: `s${(byFlight ? state.colors.get(s.source) ?? flight % MAX_LINES : s.y_index) + 1}`,
         dash: DASHES[(byFlight ? Math.floor(flight / MAX_LINES) : flight) % DASHES.length],

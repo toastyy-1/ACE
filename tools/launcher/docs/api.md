@@ -25,6 +25,7 @@ reads what they write.
 | `backend/expr.py` | the expression language of plots, channels and metrics |
 | `backend/dataset.py` | one flight or a pair of rockets, with derived channels and units |
 | `backend/analysis.py` | plots, metrics and statistics |
+| `backend/figure.py` | draws a plot with matplotlib, for the PNG and PDF buttons |
 | `web/app.js` | tabs and setup bar |
 | `web/theme.js` | light and dark, the colours are at the top of `web/style.css` |
 | `web/store.js` | the open setup and its unsaved edits |
@@ -261,6 +262,10 @@ problems: [text]}`. Series are thinned to about `points` points inside `range` w
 Whether two rockets hit each other comes from the sim's `COLLISION` line in the run's log. A pair's data ends there,
 because the sim only flies wreckage afterwards. Around every closest approach a pair has extra rows, from the cubic
 path between the exported ones.
+
+`POST /api/figure` answers a PNG or PDF file. It takes what `Chart.figure` in `web/chart.js` makes: the plot as the page
+shows it, with its zoom and without hidden lines, in the units of the axes. The size, the font and the colours are
+matplotlib's, whatever the window and the theme. The plots on the page stay canvas, because they zoom and update live.
 
 Table: `{columns: [{name, label, unit, kind: "parameter"|"metric", help}], rows: [{sample, id, state, values: [..]}],
 stats: {<column name>: {n, mean, std, min, p05, p50, p95, max}}, flights, landing}`. `flights` and `landing` say if there

@@ -8,10 +8,10 @@ import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qsl, unquote, urlsplit
 
-from . import analysis, batch, places, runs, setups
+from . import analysis, batch, figure, places, runs, setups
 from .layout import WEB, ApiError
 
-MODULES = (setups, places, runs, batch, analysis)  # a new module only needs a ROUTES list and a place here
+MODULES = (setups, places, runs, batch, analysis, figure)  # a new module only needs a ROUTES list and a place here
 MIME = {".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml"}
 
 

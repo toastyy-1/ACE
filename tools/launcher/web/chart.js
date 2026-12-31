@@ -1,9 +1,12 @@
 // draws one plot card: a stack of panels (one per unit) that share an x axis
 
+import { h, attempt, download } from "./ui.js";
+
 const PAD = { left: 70, right: 14, top: 18, bottom: 36, gap: 14 };
 const FACTORS = { "rad>deg": 180 / Math.PI, "deg>rad": Math.PI / 180, "rad/s>deg/s": 180 / Math.PI, "deg/s>rad/s": Math.PI / 180 };
 const KILO = { m: "km", N: "kN", Pa: "kPa", "N m": "kN m" };
 const FONT = "11px system-ui, sans-serif";
+const WIDTH = 1.75, DOT = 4; // of a line and a dot, in px
 const REACH = 24; // how close in px the mouse has to be to a point to count as on it
 
 /** Picks the unit to show values in: display_units first, then km, kN and kPa for large values. plain keeps it as it is. */
@@ -22,6 +25,8 @@ function ticks(lo, hi, count) {
   for (let i = Math.ceil(lo / step - 1e-9); i * step <= hi + step * 1e-9; i++) out.push(i * step);
   return { step, values: out };
 }
+
+const axisLabel = (text, unit) => text && unit ? `${text} (${unit})` : text || unit;
 
 /** Formats a number with enough digits to tell steps of the given size apart. plain never uses 1e+7 for large ones. */
 export function format(v, step = Math.abs(v) / 1e4, plain = false) {
@@ -101,8 +106,9 @@ export class Chart {
    *   series: [{label, unit, color, dash, x, y, t, hidden, plain,   x, y and t have one value per row
    *             mark: "line" | "dots" | "bars",                     bars: x has the edges, one more than y
    *             alpha, width,                                       alpha is for many faint lines, they stay out of legends
+   *             name, group,                                        for saved files: what the axis is called, and the faint lines in the legend
    *             colors, size}],                                     dots: a colour per point, radius
-   *   bands: [{unit, x, low, high, color}],
+   *   bands: [{unit, x, low, high, color, name, label}],
    *   events: [{t, label}], lines: [{x, label}] upright lines, limit: {unit, y, label} or null,
    *   shapes: [{x, y, a, b, angle, label, color}] ellipses, or crosses without a and b,
    *   yLabel, equal: same scale on both axes, height in px, displayUnits}
@@ -157,14 +163,17 @@ export class Chart {
     const h = (height - PAD.top - PAD.bottom - PAD.gap * (n - 1)) / n;
     this.area = { x: PAD.left, w: width - PAD.left - PAD.right, y: PAD.top, h: height - PAD.top - PAD.bottom };
     this.xRange = this.xZoom ?? this.xFull;
-    const [x0, x1] = this.xRange;
     for (const [i, p] of this.panels.entries()) {
       p.y = PAD.top + i * (h + PAD.gap);
       p.h = h;
-      const visible = p.bars ? this.yExtent(p) : this.yExtent(p, x0, x1);
-      p.range = this.yZoom.get(p.key) ?? (p.bars ? [0, (visible?.[1] || 1) * 1.08] : padded(visible, 0.06, 1 / p.k));
+      p.range = this.yRange(p);
     }
     if (this.data.equal && this.panels[0]) this.equalize(this.panels[0]);
+  }
+
+  yRange(p) {
+    const visible = p.bars ? this.yExtent(p) : this.yExtent(p, ...this.xZoom ?? this.xFull);
+    return this.yZoom.get(p.key) ?? (p.bars ? [0, (visible?.[1] || 1) * 1.08] : padded(visible, 0.06, 1 / p.k));
   }
 
   /** Widens one of the two ranges until a meter is as long on both axes. */
@@ -217,7 +226,7 @@ export class Chart {
       g.textAlign = "right";
       g.textBaseline = "middle";
       for (const v of yt.values) g.fillText(format(v, yt.step, p.plain), x - 6, this.py(p, v / p.k));
-      const name = this.data.yLabel ? this.data.yLabel + (p.unit ? ` (${p.unit})` : "") : p.unit;
+      const name = axisLabel(this.data.yLabel, p.unit);
       if (name) {
         g.save();
         g.translate(10, p.y + p.h / 2);
@@ -232,9 +241,9 @@ export class Chart {
     g.textBaseline = "top";
     const bottom = this.area.y + this.area.h;
     for (const v of xt.values) g.fillText(format(v, xt.step, this.xUnit.plain), this.px(v / k), bottom + 5);
-    g.fillText(this.data.x.label + (this.xUnit.unit ? ` (${this.xUnit.unit})` : ""), x + w / 2, bottom + 20);
+    g.fillText(axisLabel(this.data.x.label, this.xUnit.unit), x + w / 2, bottom + 20);
 
-    if (this.data.x.isTime) this.paintUprights(g, this.data.events.map(e => ({ x: e.t, label: e.label })));
+    if (this.data.x.isTime) this.paintUprights(g, this.uprights());
     for (const p of this.panels) {
       g.save();
       g.beginPath();
@@ -247,7 +256,7 @@ export class Chart {
       if (this.data.limit?.unit === p.key) this.paintLimit(g, p, this.data.limit);
       g.restore();
     }
-    if (this.data.lines.length) this.paintUprights(g, this.data.lines);
+    if (!this.data.x.isTime) this.paintUprights(g, this.uprights());
   }
 
   paintSeries(g, p, s) {
@@ -257,7 +266,7 @@ export class Chart {
   }
 
   paintDots(g, p, s) {
-    const size = s.size ?? 4;
+    const size = s.size ?? DOT;
     for (let i = 0; i < s.y.length; i++) {
       const a = this.px(s.x[i]), b = this.py(p, s.y[i]);
       if (Number.isFinite(a) && Number.isFinite(b)) this.dot(g, a, b, this.color(s.colors?.[i] ?? s.color), size, size > 3 ? 1 : 0);
@@ -324,7 +333,7 @@ export class Chart {
 
   paintLine(g, p, s) {
     g.strokeStyle = this.color(s.color);
-    g.lineWidth = s.width ?? 1.75;
+    g.lineWidth = s.width ?? WIDTH;
     g.lineJoin = "round";
     g.setLineDash(s.dash);
     g.beginPath();
@@ -357,6 +366,20 @@ export class Chart {
     g.fillText(label, x + w - 6, b - 2);
   }
 
+  /** Upright lines: the events if x is time, and the ones the plot was given. */
+  uprights() {
+    const { x, events, lines } = this.data;
+    return [...x.isTime ? events.map(e => ({ x: e.t, label: e.label })) : [], ...lines];
+  }
+
+  /** Where the events are on the first line of a plot that isn't over time. */
+  eventPoints(p) {
+    const s = p.series.find(q => !q.hidden);
+    if (!s) return [];
+    return this.data.events.map(({ t, label }) => ({ label, i: rowAt(s.t, t) })).filter(e => e.i >= 0)
+      .map(({ label, i }) => ({ label, x: s.x[i], y: s.y[i] })).filter(e => Number.isFinite(e.x) && Number.isFinite(e.y));
+  }
+
   paintUprights(g, lines) {
     const { x, w } = this.area;
     let labelEnd = -Infinity;
@@ -384,16 +407,11 @@ export class Chart {
   }
 
   paintEventDots(g, p) {
-    const s = p.series.find(q => !q.hidden);
-    if (!s) return;
     const taken = [];
     g.textAlign = "left";
     g.textBaseline = "middle";
-    for (const e of this.data.events) {
-      const i = rowAt(s.t, e.t);
-      if (i < 0) continue;
-      const a = this.px(s.x[i]), b = this.py(p, s.y[i]);
-      if (!Number.isFinite(a) || !Number.isFinite(b)) continue;
+    for (const e of this.eventPoints(p)) {
+      const a = this.px(e.x), b = this.py(p, e.y);
       this.dot(g, a, b, this.color("text-2"), 3);
       const width = g.measureText(e.label).width, left = a + 8 + width > this.area.x + this.area.w ? a - 8 - width : a + 8;
       if (taken.some(q => Math.abs(q.b - b) < 13 && left < q.right && left + width > q.left)) continue;
@@ -537,48 +555,44 @@ export class Chart {
     if (hit) this.hooks.onPick(hit.series, hit.index);
   }
 
-  /** Saves the plot with its title and legend as a PNG. */
-  save(title, filename) {
-    const scale = 2, w = this.box.clientWidth, h = this.box.clientHeight;
-    const canvas = document.createElement("canvas"), g = canvas.getContext("2d");
-    g.font = FONT;
-    let x = 12, y = 36;
-    const keys = this.data.series.filter(s => !s.hidden && s.alpha === undefined).map(s => {
-      const width = 40 + g.measureText(s.label).width;
-      if (x > 12 && x + width > w) { x = 12; y += 18; }
-      const key = { s, x, y };
-      x += width;
-      return key;
+  /** The plot as it is shown now, for backend/figure.py to draw. Values are in the units of the axes. */
+  figure(title) {
+    const { x, bands, shapes, lines, limit, yLabel, equal } = this.data, kx = this.xUnit.k;
+    const scaled = (v, k) => Array.from(v, a => a * k);
+    const keyOf = s => (s.alpha === undefined ? s.label : s.group) ?? "";
+    const panels = this.panels.filter(p => p.bands.length || p.series.some(s => !s.hidden)).map(p => {
+      const series = p.series.filter(s => !s.hidden), { k } = p;
+      // what all lines have in common names the axis, and the legend tells them apart
+      const names = new Set([...series, ...p.bands].map(s => s.name).filter(Boolean)), name = names.size === 1 ? [...names][0] : "";
+      const keys = new Set([...series, ...p.bands].map(keyOf).filter(Boolean));
+      return {
+        label: axisLabel(yLabel ?? name, p.unit), range: scaled(this.yRange(p), k), plain: !!p.plain, bars: p.bars,
+        legend: keys.size > 1 || (name !== "" && keys.size === 1 && !keys.has(name)),
+        series: series.map(s => ({ label: keyOf(s), mark: s.mark, color: s.color, dash: s.dash, width: s.width ?? WIDTH, size: s.size ?? DOT, alpha: s.alpha ?? 1, x: scaled(s.x, kx), y: scaled(s.y, k) })),
+        bands: p.bands.map(b => ({ label: keyOf(b), color: b.color, x: scaled(b.x, kx), low: scaled(b.low, k), high: scaled(b.high, k) })),
+        shapes: shapes.map(s => ({ ...s, color: s.color ?? "text-2", x: s.x * kx, y: s.y * k, ...s.a !== undefined && { a: s.a * k, b: s.b * k } })),
+        points: x.isTime ? [] : this.eventPoints(p).map(e => ({ ...e, x: e.x * kx, y: e.y * k })),
+        limit: limit?.unit === p.key ? { ...limit, y: limit.y * k } : null,
+      };
     });
-    const top = y + 12;
-    canvas.width = w * scale;
-    canvas.height = (h + top) * scale;
-    g.scale(scale, scale);
-    g.fillStyle = this.color("surface");
-    g.fillRect(0, 0, w, h + top);
-    g.fillStyle = this.color("text");
-    g.font = "600 15px system-ui, sans-serif";
-    g.fillText(title, 12, 20);
-    g.font = FONT;
-    for (const { s, x, y } of keys) {
-      if (s.mark === "line") {
-        g.strokeStyle = this.color(s.color);
-        g.lineWidth = 2;
-        g.setLineDash(s.dash);
-        g.beginPath(); g.moveTo(x, y); g.lineTo(x + 18, y); g.stroke();
-        g.setLineDash([]);
-      } else this.dot(g, x + 9, y, this.color(s.color), 4, 0);
-      g.fillStyle = this.color("text");
-      g.fillText(s.label, x + 24, y + 4);
-    }
-    g.translate(0, top);
-    this.paint(g);
-    const a = document.createElement("a");
-    a.href = canvas.toDataURL("image/png");
-    a.download = filename.replace(/[^\w.-]+/g, "_");
-    a.click();
+    return { title, panels, equal: !!equal, uprights: this.uprights().map(e => ({ ...e, x: e.x * kx })),
+      x: { label: axisLabel(x.label, this.xUnit.unit), range: scaled(this.xZoom ?? this.xFull, kx), plain: !!this.xUnit.plain } };
   }
 }
+
+/** Buttons that save the plot as a file. names gives its title and what the file's name starts with. */
+export const saveButtons = (chart, names) => ["PNG", "PDF"].map(type => {
+  const format = type.toLowerCase();
+  const button = h("button", { onclick: async () => {
+    button.disabled = true;
+    await attempt("save", () => {
+      const { title, start } = names();
+      return download("/api/figure", { ...chart.figure(title), format }, `${start}_${title}.${format}`);
+    });
+    button.disabled = false;
+  } }, type);
+  return button;
+});
 
 /** Fills el with a button per line that hides or shows it. Returns a span for each, for its value under the mouse. */
 export function legend(el, chart, onToggle = () => {}) {
