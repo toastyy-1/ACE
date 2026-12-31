@@ -517,6 +517,89 @@ class Pages(unittest.TestCase):
         self.click("rocket_1 starts in an orbit", ".placement")
         self.wait(lambda: self.visible(".rocketlist"))
 
+    def drag(self, start, by):
+        """Drags on the visible map, from pixels off its middle."""
+        mouse = webdriver.ActionChains(self.browser).move_to_element_with_offset(self.find(".globe canvas"), *map(round, start)).click_and_hold()
+        ways = [[round(d * i / 5) for d in by] for i in range(6)]
+        for (x, y), (x2, y2) in zip(ways, ways[1:]):
+            mouse.move_by_offset(x2 - x, y2 - y)
+        mouse.release().perform()
+
+    def number(self, label):
+        return float(self.field(label).get_attribute("value"))
+
+    def test_drag_the_starts_of_a_run(self):
+        self.start_in_the_air("dragged")
+        self.click("Duplicate", ".stagehead")
+        self.type(self.field("Latitude"), 49.5)
+        Select(self.field("Start from")).select_by_visible_text("Launch site")
+        self.wait(lambda: self.field("Launch latitude"))
+        self.type(self.field("Launch latitude"), 49.5)
+        self.type(self.field("Launch longitude"), -5)
+        self.click("Save", "#setupbar")
+        self.wait(lambda: not self.browser.find_element(By.ID, "save").is_enabled())
+
+        # rocket_1 flies east in the south, rocket_2 is a launch site a degree north of it
+        self.open("sim/run")
+        self.wait(lambda: self.field("Speed").get_attribute("value") == "250")
+        far = self.browser.execute_script("return Math.min(arguments[0].clientWidth, arguments[0].clientHeight) / 2 * 0.6", self.find(".globe canvas"))
+        arrow = 20 + 1.7 * 250 ** 0.5
+        self.drag((arrow, far), (-arrow, -arrow - 50))  # only turns it, however far it is pulled
+        self.wait(lambda: self.number("Heading") in (359, 0, 1))
+        self.assertEqual([self.number(k) for k in ("Speed", "Latitude", "Longitude", "Altitude", "Climb angle")], [250, 48.5, -5, 3000, 5])
+        self.assertEqual(self.field("Nose").get_attribute("value"), "forward")
+        self.type(self.field("Speed"), 1500)
+        self.click("Save", "#setupbar")
+        self.wait(lambda: not self.browser.find_element(By.ID, "save").is_enabled())
+        heading, speed = self.number("Heading"), 1500
+
+        self.drag((0, far), (60, 0))
+        self.wait(lambda: self.number("Longitude") > -4.8)
+        self.assertAlmostEqual(self.number("Latitude"), 48.5, delta=0.02)
+        self.assertEqual((self.number("Speed"), self.number("Heading")), (speed, heading))
+
+        self.drag((0, -far), (-60, 0))  # also picks the other rocket
+        self.wait(lambda: self.number("Launch longitude") < -5.2)
+        west = self.field("Launch longitude").get_attribute("value")
+        webdriver.ActionChains(self.browser).move_to_element_with_offset(self.find(".globe canvas"), 100, 0).click().perform()
+        self.wait(lambda: self.number("Launch longitude") > -5)
+        self.assertAlmostEqual(self.number("Launch latitude"), 49, delta=0.02)
+        self.type(self.field("Launch longitude"), west)
+
+        # the run flies what the map shows
+        Select(self.find(".runbox select")).select_by_value("headless")
+        self.click("Run", ".runbox")
+        self.wait(lambda: "finished" in self.find(".log").text)
+        flown = (self.root / "data/runs" / self.newest_run()["id"] / "config/dragged/rocket.yaml").read_text()
+        self.assertIn(f"origin_lon: {west}", flown)
+        self.assertEqual(flown.count("start_in_eci: true"), 1)
+
+        self.open("sim/run")
+        self.wait(lambda: self.number("Speed") == speed)
+        self.drag((0, 0), (50, 0))  # the bare Earth turns, and Fit turns it back
+        self.wait(lambda: self.visible(".globe .unzoom"))
+        self.assertFalse(self.browser.find_element(By.ID, "save").is_enabled())
+        self.click("Fit", ".globe")
+        self.assertFalse(self.visible(".globe .unzoom"))
+
+    def test_starts_that_can_not_be_dragged(self):
+        self.open("sim/run")
+        Select(self.browser.find_element(By.ID, "setup")).select_by_value("example")
+        self.wait(lambda: self.visible("#setup-copy.primary") and not self.field("Launch latitude").is_enabled())
+        before = self.number("Launch longitude")
+        self.drag((0, 0), (50, 0))
+        webdriver.ActionChains(self.browser).move_to_element_with_offset(self.find(".globe canvas"), -50, 50).click().perform()
+        self.assertEqual((self.number("Launch longitude"), self.visible("#revert")), (before, 0))
+
+        self.open("rockets")
+        self.duplicate_example("circling")
+        Select(self.field("Start from")).select_by_visible_text("Orbit")
+        self.click("Save", "#setupbar")
+        self.wait(lambda: "start_in_orbit: true" in self.yaml("circling"))
+        self.open("sim/run")
+        self.click("Edit orbit", ".placement")
+        self.wait(lambda: self.visible(".rocketlist"))
+
     def test_no_link_without_data(self):
         self.duplicate_example("silent")
         self.open("sim/run")

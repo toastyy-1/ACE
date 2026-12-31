@@ -5,13 +5,9 @@ import { store, subscribe, changed } from "./store.js";
 import { field, select, applies, problemWith } from "./forms.js";
 import { drawVehicle, isThin } from "./vehicle_view.js";
 import { curveName, curvePlot, editCurve } from "./curve_editor.js";
+import { VECTORS, keepOrder, startFields } from "./starts.js";
 
 const STARTS = [{ value: "ground", label: "Launch site" }, { value: "orbit", label: "Orbit" }, { value: "eci", label: "Position and velocity" }];
-const VECTORS = ["eci_position_m", "eci_velocity_m_s", "initial_attitude_q"];
-const NOSE = [{ value: "forward", label: "Along the velocity" }, { value: "up", label: "Straight up" }, { value: "own", label: "Own attitude", disabled: true }];
-const FRAMES = [{ value: "over_ground", label: "the ground" }, { value: "inertial", label: "inertial space" }];
-const SPACE = 1e5;         // m, from here up speeds are shown relative to inertial space
-const DECIMALS = { altitude: 3, speed: 4 };  // of the start, 6 for its angles
 // filled in when that start is picked and the values are missing: a circular orbit, 400 km up
 const START_VALUES = {
   ground: { origin_lat: 0, origin_lon: 0 },
@@ -264,7 +260,10 @@ function groupBox(group, target, base, { facts, onEdit }) {
   }));
   if (inputs && facts().start === "eci" && group.keys.some(k => k.type === "start")) {
     const vectors = [...inputs.children].filter(el => VECTORS.some(k => el.dataset.path === `${base}.${k}`));
-    inputs.children[0].after(startFields(target, base, Object.keys(target)), h("details", {}, h("summary", {}, "ECI vectors"), h("div", { className: "form" }, vectors)));
+    const start = startFields(target, { base, readonly: readonly(), onFrame: frame => { relativeTo = frame; fillStart(); } });
+    fillStart = () => { const starts = checked?.starts?.[chosen]; if (starts && target === rocket()) start.fill(starts, relativeTo); };
+    fillStart();
+    inputs.children[0].after(start, h("details", {}, h("summary", {}, "ECI vectors"), h("div", { className: "form" }, vectors)));
   }
   const extra = present && group.keys.some(k => k.type === "curve") ? curvePanel(target) : null;
   if (group.closed) return h("details", { className: "group" }, h("summary", {}, group.group), inputs, extra);
@@ -272,56 +271,6 @@ function groupBox(group, target, base, { facts, onEdit }) {
   const title = !group.optional ? h("h3", {}, group.group) : h("h3", {}, h("label", {}, h("input", { type: "checkbox", checked: present, disabled: readonly(), onchange: toggle }), group.group));
   const box = h("div", { className: "group" }, title, inputs || null, extra);
   if (group.optional) title.dataset.path = `${base}.${group.optional}`;
-  return box;
-}
-
-/** Puts keys that were emptied and filled again back in their place, and new ones above the stages, so the yaml stays readable. */
-function keepOrder(target, order) {
-  const added = Object.keys(target).filter(k => !order.includes(k)), at = order.includes("stage") ? order.indexOf("stage") : order.length;
-  const copy = { ...target };
-  for (const k of [...order.slice(0, at), ...added, ...order.slice(at)]) if (k in copy) { delete target[k]; target[k] = copy[k]; }
-}
-
-/**
- * Place, speed and direction of a rocket with an ECI state. Only the vectors are stored, the server turns one into the other.
- * While the user stays in these fields all edits start from the same state, so a speed of 0 on the way to 0.5 doesn't lose the heading.
- */
-function startFields(r, base, order) {
-  const place = {}, keys = [...store.schema.place.flatMap(g => g.keys), { key: "nose", label: "Nose", type: "choice", options: NOSE }];
-  keys.splice(4, 0, { key: "relative_to", label: "Relative to", type: "choice", options: FRAMES, default: "over_ground" });
-  let from = null, changes = {}, asked = 0;
-  const reset = () => { from = null; changes = {}; };
-
-  const onChange = async ({ key }) => {
-    if (key === "relative_to") { relativeTo = place.relative_to; reset(); fillStart(); return; }
-    const spec = keys.find(k => k.key === key);
-    if (place[key] === undefined || problemWith(spec, place[key])) return;
-    from ??= Object.fromEntries(VECTORS.map(k => [k, r[k]]));
-    changes[key] = place[key];
-    if (place.nose === "up") changes.nose = "up"; // the attitude follows the velocity otherwise
-    const mine = ++asked, body = { config: { sim: store.config.sim, rocket: { rockets: [{ ...r, ...from }] } }, rocket: 0, relative_to: place.relative_to, changes };
-    const answer = await attempt("start position", () => api("/api/start", body));
-    if (!answer || mine !== asked || !rockets().includes(r)) return;
-    Object.assign(r, answer);
-    keepOrder(r, order);
-    changed();
-  };
-  const fields = keys.map(k => {
-    const el = field(k, place, { readonly: readonly(), onChange });
-    el.dataset.path = `${base}._place.${k.key}`;
-    return el;
-  });
-  const box = h("div", { className: "form startfields" }, fields);
-  box.addEventListener("focusout", e => { if (!box.contains(e.relatedTarget)) reset(); });
-
-  fillStart = () => {
-    const starts = checked?.starts?.[chosen];
-    if (!starts || r !== rocket()) return;
-    const frame = relativeTo ?? (starts.inertial.altitude >= SPACE ? "inertial" : "over_ground");
-    const now = { ...starts[frame], relative_to: frame };
-    keys.forEach((k, i) => { if (!(k.key in changes)) fields[i].write(typeof now[k.key] === "number" ? Number(now[k.key].toFixed(DECIMALS[k.key] ?? 6)) : now[k.key]); });
-  };
-  fillStart();
   return box;
 }
 

@@ -6,6 +6,7 @@ import { form } from "./forms.js";
 import { openRun, poll, start, isActive, runUrl, analysisLink, hasData, runName, stateClass, duration, elapsed, sizeText } from "./run_view.js";
 import { bytesPerMinute, columnsButton, CSV_BYTES } from "./columns.js";
 import * as batch from "./batch_form.js";
+import { startsPanel } from "./starts_panel.js";
 
 const PROGRAMS = { raylib: "raylib window", headless: "headless, no window", bgfx: "bgfx window (experimental)" };
 const SLOW = 120;  // seconds after which a headless run with a delay per step gets a warning
@@ -34,6 +35,7 @@ export function show(args) {
   if (view && view.id !== id && id) { view.destroy(); view = null; }
   if (id) (view ??= openRun(pages.view, id)).show(); else view?.hide();
   if (page === "batch") batch.show(); else batch.hide();
+  if (page === "run") single.starts.show();
   shown = true;
   watchRuns();
 }
@@ -93,13 +95,15 @@ function initSingle(root) {
     button: h("button", { className: "primary", onclick: startSingle }, "Run"),
     notes: h("ul", { className: "plain" }),
     sim: h("div"), imu: h("div"),
+    starts: startsPanel(),
   };
   single.columns.addEventListener("change", redraw);
   const line = (label, input, unit) => h("label", { className: "line" }, h("span", {}, label), input, unit ? h("span", { className: "unit" }, unit) : null);
   root.append(h("div", { className: "single settings" },
-    h("div", { className: "columns" },
-      h("div", { className: "panel" }, h("h2", {}, "Sim settings"), single.sim),
-      h("div", { className: "panel" }, h("h2", {}, "IMU error model"), single.imu)),
+    h("div", {}, single.starts.el,
+      h("div", { className: "columns" },
+        h("div", { className: "panel" }, h("h2", {}, "Sim settings"), single.sim),
+        h("div", { className: "panel" }, h("h2", {}, "IMU error model"), single.imu))),
     h("div", { className: "panel runbox" }, h("h2", {}, "Run"),
       line("Program", program), line("Label", single.label), line("Export every", single.interval, "s"), line("Columns", single.columns),
       h("label", {}, single.record, "Record all rockets"),

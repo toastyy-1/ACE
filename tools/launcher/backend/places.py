@@ -221,11 +221,11 @@ def orbit_place(rocket):
     return [lat, lon, direction_of(v, lat, lon)[0]]
 
 
-def others(placement, config, relative_to):
-    """The rockets a placement leaves where they are, for the map. One without a readable start isn't in it."""
+def on_map(config, relative_to="over_ground"):
+    """[{index, name, place: [lat, lon, heading]}] of the rockets. One without a readable start isn't in it."""
     found = []
     for i, rocket in enumerate(rockets_of(config)):
-        if i in chosen(placement, config) or not isinstance(rocket, dict):
+        if not isinstance(rocket, dict):
             continue
         if facts_of(rocket)["start"] == "orbit":
             place = orbit_place(rocket)
@@ -235,6 +235,12 @@ def others(placement, config, relative_to):
         if place:
             found.append({"index": i, "name": rocket_name(rocket, i), "place": place})
     return found
+
+
+def others(placement, config, relative_to):
+    """The rockets a placement leaves where they are, for the map."""
+    placed = chosen(placement, config)
+    return [entry for entry in on_map(config, relative_to) if entry["index"] not in placed]
 
 
 def check(placement, config):
@@ -332,6 +338,13 @@ def post_start(request):
     return {key: rocket[key] for key in ("eci_position_m", "eci_velocity_m_s", "initial_attitude_q")}
 
 
+def post_starts(request):
+    """Where every rocket starts, for the map of a single run."""
+    config = {"sim": {}, **(request.body.get("config") or {})}
+    rockets = rockets_of(config)
+    return [{**entry, "start": facts_of(rockets[entry["index"]])["start"], "starts": describe(rockets[entry["index"]], config["sim"])} for entry in on_map(config)]
+
+
 def post_places(request):
     """Where a placement puts the rockets, for the map."""
     placement, config = request.body.get("placement"), {"sim": {}, **(request.body.get("config") or {})}
@@ -355,5 +368,6 @@ def post_places(request):
 
 ROUTES = [
     ("POST", "/api/start", post_start),
+    ("POST", "/api/starts", post_starts),
     ("POST", "/api/places", post_places),
 ]

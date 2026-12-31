@@ -12,7 +12,7 @@
 .single .panel { margin-bottom: 0; }
 .single > :first-child { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .single.settings { grid-template-columns: minmax(0, 860px) 340px; }
-.single.settings > .columns { grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr)); align-items: start; }
+.single.settings .columns { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr)); align-items: start; }
 .single h2 { margin-bottom: 8px !important; }
 .single .setup { display: grid; grid-template-columns: 400px minmax(0, 1fr); gap: 12px; }
 .runbox { position: sticky; top: 12px; }
@@ -52,7 +52,7 @@
 #sim input.short { width: 90px; }
 #sim progress { width: 260px; accent-color: var(--accent); }
 
-/* start positions of a batch */
+/* start positions */
 .panel > .row:has(> .shapes) { gap: 8px 16px; }
 #sim .row:has(> .shapes) h2 { margin: 0 !important; }
 .shapes { gap: 4px; }
@@ -60,6 +60,7 @@
 .shapes svg { width: 18px; height: 18px; fill: currentColor; color: var(--text-2); }
 .shapes [aria-pressed=true] svg { color: var(--accent); }
 .placement { display: grid; grid-template-columns: 330px minmax(0, 1fr); gap: 16px; margin-top: 12px; align-items: start; }
+.placement .form > a.button { justify-self: start; }
 .globe { position: relative; }
 .globe canvas { display: block; width: 100%; height: 400px; touch-action: none; }
 .globe .unzoom { top: 6px; right: 6px; }

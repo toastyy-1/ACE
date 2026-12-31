@@ -220,6 +220,11 @@ class Shapes(TempRoot):
         self.assertTrue(np.allclose(sat["place"], [60, 110, 90]))  # a quarter turn past the node is its highest point
         self.assertEqual([o["index"] for o in ask(rocket=2, radius_km=5)], [0, 1, 3])
 
+        everyone = places.post_starts(Request({}, {}, {"config": rockets}))
+        self.assertEqual([(e["index"], e["start"], e["starts"] is None) for e in everyone], [(0, "eci", False), (1, "ground", True), (2, "eci", False), (3, "orbit", True)])
+        self.assertAlmostEqual(everyone[0]["starts"]["over_ground"]["speed"], 250, 6)
+        self.assertEqual(places.post_starts(Request({}, {}, {})), [])
+
 
 class Placed(TempRoot):
     """Batches with start positions."""

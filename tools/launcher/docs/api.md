@@ -33,6 +33,8 @@ reads what they write.
 | `web/results.js` | the button and dialog that choose the results a batch keeps |
 | `web/ui.js`, `web/forms.js`, `web/chart.js` | helpers, inputs from `config_keys.json`, canvas plots |
 | `web/placement.js`, `web/globe.js`, `web/coast.js` | start positions of a batch, their map and its outlines |
+| `web/starts_panel.js`, `web/start_map.js` | start positions of a single run, and the map to drag and turn its rockets on |
+| `web/starts.js` | the inputs for an ECI start, shared by Rockets and the single run |
 | `web/vehicle_view.js`, `web/curve_editor.js` | picture of a rocket, thrust curve plot and editor |
 | `web/rockets.js`, `web/sim.js`, `web/analysis.js` | the three sections |
 
@@ -187,6 +189,10 @@ rocket without `initial_attitude_q` has the sim's default, `[1, 0, 0, 0]`. An or
 | --- | --- |
 | `POST /api/places` `{config, placement, count, seed}` | for the map: `{problems, start, relative_to, rockets: [{index, name, places: [[lat, lon, heading]]}], others: [{index, name, place}] for the rockets that stay, taken: [paths a variation can't have]}` |
 | `POST /api/start` `{config, rocket, relative_to, changes}` | the rocket's ECI vectors after changing part of its start. `changes` can have `nose`: `forward` or `up` |
+| `POST /api/starts` `{config}` | for the map of a single run: `[{index, name, place, start: "ground"\|"orbit"\|"eci", starts}]` of every rocket with a readable start. `starts` is as in `/api/check` |
+
+A drag on that map edits the open config like the inputs do. Pulling an arrow only turns it. It is 20 px plus 1.7 px per root of m/s long, at
+every zoom.
 
 `web/coast.js` has the outlines of the map, from Natural Earth (public domain).
 

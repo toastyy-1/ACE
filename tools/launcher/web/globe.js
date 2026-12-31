@@ -1,12 +1,14 @@
-// a map of the Earth seen from above. Drag to turn it, scroll to zoom, click to move the center, also onto another rocket
+// a map of the Earth seen from above. Drag to turn it, scroll to zoom, click to move the center, also onto another rocket.
+// start_map.js is the same map for the rockets of a single run
 
 import { h } from "./ui.js";
 import coast from "./coast.js";
 
-const RAD = Math.PI / 180, EARTH = 6378.137;  // km
+export const RAD = Math.PI / 180, GRAB = 11;  // GRAB is in px
+const EARTH = 6378.137;  // km
 const FULL = 0.94, FILL = 0.6;                // share of the box for the whole Earth, and for a shape
 const COAST_FROM = 200;                       // km across, the outlines are too coarse for less
-const GRAB = 11, CLICK = 4;                   // px
+const CLICK = 4;                              // px
 const NEARBY = 6;                             // other rockets are in view up to this many times the size of the shape
 const STEPS = [30, 10, 5, 2, 1];
 
@@ -50,7 +52,11 @@ export class Globe {
 
   fit(half) {
     const { center, others } = this.shown, away = others.map(o => between(center, { lat: o.place[0], lon: o.place[1] }).km);
-    const reach = Math.max(this.shown.reach, ...away.filter(km => km < NEARBY * this.shown.reach)), angle = Math.min(Math.max(reach / EARTH, 1e-6), Math.PI / 2);
+    this.lookAt(center, Math.max(this.shown.reach, ...away.filter(km => km < NEARBY * this.shown.reach)), half);
+  }
+
+  lookAt(center, reach, half) {
+    const angle = Math.min(Math.max(reach / EARTH, 1e-6), Math.PI / 2);
     this.view = { ...center, scale: Math.max(half * FULL, half * FILL / Math.sin(angle)) };
   }
 
@@ -72,20 +78,27 @@ export class Globe {
   /** Decimals that a pixel is worth at this zoom. */
   get digits() { return Math.max(0, Math.min(6, Math.ceil(Math.log10(this.view.scale * RAD)))); }
 
+  round({ lat, lon }) { return { lat: Number(lat.toFixed(this.digits)), lon: Number(lon.toFixed(this.digits)) }; }
+
+  /** What is under the mouse: {cursor, drag(at, place), click(), drop()}, all but the cursor optional. Undefined for the bare Earth. */
+  grab(at) {
+    const near = place => { if (!place) return false; const [x, y, front] = this.project(place.lat, place.lon); return front && Math.hypot(x - at[0], y - at[1]) < GRAB; };
+    const other = ([x, y]) => this.marks.find(m => Math.hypot(m.x - x, m.y - y) < GRAB), mark = other(at);
+    if (near(this.edge)) return { cursor: "move", drag: (_, place) => { this.moved = true; if (place) this.onEdge(between(this.shown.center, place)); } };
+    if (near(this.shown?.center)) return { cursor: "move", drag: (now, place) => { this.moved = true; if (place) this.onCenter(other(now)?.place ?? this.round(place)); } };
+    return mark && { cursor: "pointer", click: () => { this.moved = false; this.onCenter(mark.place); } };
+  }
+
   listen() {
     const { canvas } = this;
     let drag = null, awake = false;
     const spot = e => { const box = canvas.getBoundingClientRect(); return [e.clientX - box.left, e.clientY - box.top]; };
-    const near = (place, [x, y]) => { if (!place) return false; const [a, b, front] = this.project(place.lat, place.lon); return front && Math.hypot(a - x, b - y) < GRAB; };
-    const other = ([x, y]) => this.marks.find(m => Math.hypot(m.x - x, m.y - y) < GRAB);
-    const hit = at => near(this.edge, at) ? "edge" : near(this.shown?.center, at) ? "center" : other(at) ? "other" : "earth";
-    const round = ({ lat, lon }) => ({ lat: Number(lat.toFixed(this.digits)), lon: Number(lon.toFixed(this.digits)) });
     const hold = () => { this.moved = true; };
 
     canvas.addEventListener("pointerdown", e => {
       if (e.button || !this.shown) return;
       const at = spot(e);
-      drag = { what: hit(at), at, view: { ...this.view }, far: false };
+      drag = { held: this.grab(at), at, view: { ...this.view }, far: false };
       canvas.setPointerCapture(e.pointerId);
     });
     canvas.addEventListener("pointermove", e => {
@@ -93,28 +106,28 @@ export class Globe {
       if (e.movementX || e.movementY) awake = true;
       const at = spot(e), place = this.placeAt(...at);
       this.readout.textContent = place ? `${degrees(place.lat, this.digits, "NS")}, ${degrees(place.lon, this.digits, "EW")}` : "";
-      if (!drag) { canvas.style.cursor = { edge: "move", center: "move", other: "pointer", earth: place ? "crosshair" : "default" }[hit(at)]; return; }
+      if (!drag) { canvas.style.cursor = this.grab(at)?.cursor ?? (place && this.onCenter ? "crosshair" : "default"); return; }
       const [dx, dy] = [at[0] - drag.at[0], at[1] - drag.at[1]];
       drag.far ||= Math.hypot(dx, dy) > CLICK;
       if (!drag.far) return;
-      hold();
-      if (drag.what === "earth" || drag.what === "other") {
+      if (drag.held?.drag) drag.held.drag(at, place);
+      else {
+        hold();
         const { lat, lon, scale } = drag.view;
         this.view = { lat: Math.max(-90, Math.min(90, lat + dy / scale / RAD)), lon: wrap(lon - dx / scale / RAD / Math.max(0.1, Math.cos(lat * RAD))), scale };
         canvas.style.cursor = "grabbing";
         this.draw();
-      } else if (place) {
-        if (drag.what === "center") this.onCenter(other(at)?.place ?? round(place)); else this.onEdge(between(this.shown.center, place));
       }
     });
     canvas.addEventListener("pointerup", e => {
-      const clicked = drag && !drag.far, place = clicked && drag.what === "earth" && this.placeAt(...spot(e)), mark = clicked && drag.what === "other" && other(spot(e));
+      if (!drag) return;
+      const { held, far } = drag, place = !held && !far && this.onCenter && this.placeAt(...spot(e));
       drag = null;
       canvas.style.cursor = "";
-      if (mark) { this.moved = false; this.onCenter(mark.place); }
-      if (place) { hold(); this.onCenter(round(place)); }
+      if (far) held?.drop?.(); else held?.click?.();
+      if (place) { hold(); this.onCenter(this.round(place)); }
     });
-    canvas.addEventListener("pointercancel", () => { drag = null; });
+    canvas.addEventListener("pointercancel", () => { if (drag?.far) drag.held?.drop?.(); drag = null; });
     canvas.addEventListener("pointerleave", () => { awake = false; if (!drag) this.readout.textContent = ""; });
     canvas.addEventListener("wheel", e => {
       // scrolling the page past the map must not zoom it
@@ -268,21 +281,25 @@ export class Globe {
     }
   }
 
-  /** The rockets that stay where they are: a diamond, or an arrow at the rim that points to one out of view. */
+  /** The end of a rocket's heading line in pixels, null without one. */
+  tipOf({ place: [lat, lon, heading] }) {
+    if (heading === null) return null;
+    const tip = along({ lat, lon }, heading, 17 / this.view.scale * EARTH);
+    return this.project(tip.lat, tip.lon);
+  }
+
+  /** Rockets with their names: a diamond, or an arrow at the rim that points to one out of view. */
   drawOthers(color) {
     const { g, shown, view, w, h: height } = this, labels = [];
-    this.marks = shown.others.map(({ index, name, place: [lat, lon, heading] }) => {
-      const place = { lat: Number(lat.toFixed(6)), lon: Number(lon.toFixed(6)) }, { km } = between(shown.center, place);
+    this.marks = shown.others.map(other => {
+      const { index, name, place: [lat, lon] } = other, tip = this.tipOf(other), place = { lat: Number(lat.toFixed(6)), lon: Number(lon.toFixed(6)) }, { km } = between(shown.center, place);
       let [x, y, seen] = this.project(lat, lon);
       seen &&= x > 8 && x < w - 8 && y > 8 && y < height - 8;
       g.save();
       g.lineWidth = 1.5;
       g.strokeStyle = g.fillStyle = color(`s${index % 8 + 1}`);
       if (seen) {
-        if (heading !== null) {
-          const tip = along({ lat, lon }, heading, 17 / view.scale * EARTH), [tx, ty] = this.project(tip.lat, tip.lon);
-          g.beginPath(); g.moveTo(x, y); g.lineTo(tx, ty); g.stroke();
-        }
+        if (tip) { g.beginPath(); g.moveTo(x, y); g.lineTo(tip[0], tip[1]); g.stroke(); }
         g.translate(x, y);
         g.beginPath(); g.moveTo(0, -6); g.lineTo(6, 0); g.lineTo(0, 6); g.lineTo(-6, 0); g.closePath();
         g.fillStyle = color("surface");
@@ -296,8 +313,9 @@ export class Globe {
         g.beginPath(); g.moveTo(0, -7); g.lineTo(5, 5); g.lineTo(-5, 5); g.closePath(); g.fill();
       }
       g.restore();
-      labels.push({ x, y, gap: seen && heading !== null ? 21 : 12, text: km < 0.001 ? name : `${name}, ${km < 1 ? `${Math.round(km * 1000)} m` : `${Number(km.toPrecision(3))} km`}` });
-      return { x, y, place };
+      const left = seen && tip && tip[0] - x > 21; // beside a long arrow, not on it
+      labels.push({ x, y, left, gap: seen && tip && !left ? 21 : 12, text: km < 0.001 ? name : `${name}, ${km < 1 ? `${Math.round(km * 1000)} m` : `${Number(km.toPrecision(3))} km`}` });
+      return { x, y, place, index, seen, tip: seen ? tip : null };
     });
     g.save();
     g.font = "12px system-ui, sans-serif";
@@ -306,8 +324,8 @@ export class Globe {
     g.strokeStyle = color("page");
     g.fillStyle = color("text");
     const taken = [];
-    for (const { x, y, gap, text } of labels) {
-      const wide = g.measureText(text).width, left = x + gap + wide > w ? x - gap - wide : x + gap;
+    for (const { x, y, gap, text, left: before } of labels) {
+      const wide = g.measureText(text).width, left = x + gap + wide > w || before && x > gap + wide ? x - gap - wide : x + gap;
       let line = Math.max(14, y + 4);
       while (taken.some(t => Math.abs(t.line - line) < 14 && t.left < left + wide && left < t.left + t.wide)) line += 14;
       taken.push({ left, wide, line });
