@@ -27,6 +27,7 @@ Program variants:
 | `make run-headless`                  | no window, ideal for batched sim runs                                                                 |
 | `make controllers`                   | only rebuild flight controllers                                                                       |
 | `python3 tools/launcher/launcher.py` | GUI to configure, run, batch and plot                                                                 |
+
 At the end of any particular one of these commands, you must add `SETUP=my_setup` or whatever your sim configuration may be called to load your own parameters into the program. Otherwise it will just run the `example` configuration.
 
 ### Renderer Controls
