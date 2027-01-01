@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "sim/inc/rocket.hpp"
+#include "sim/inc/config.hpp"
 #include "sim_constants.hpp"
 #include "planetary_constants.hpp"
 #include "flight-controller-api/fc_api.h"
@@ -13,44 +14,40 @@
 #include <string>
 
 /**
- * @brief
- * @param rocket_name name identifier of the rocket
- * @param origin_latitude latitude of which the rocket starts
- * @param origin_longitude longitude of which the rocket starts
- * @param target_latitude lat of which the rocket is planned to land
- * @param target_longitude long of which the rocket is planned to land
- * @param rocket_props property struct defining geometry/characteristics of the rocket
- * @param track_data true if data is to be logged to a csv
- * @param export_interval how often that data should be logged
- * @param export_columns columns to log, empty for all of them
- * @param start_in_orbit true if the rocket starts on the orbit instead of at the origin coordinates
- * @param orbit orbital elements the rocket would start on if the above is true
- * @param start_in_eci true if the rocket starts at eci_position/eci_velocity
- * @param eci_position starting position in ECI (m)
- * @param eci_velocity starting velocity in ECI (m s^-1)
- * @param attitude starting body to ECI quaternion when starting in orbit or ECI
- * @param body_rates starting inertial angular velocity, body frame (rad s^-1), when starting in orbit or ECI
- * @param moon_gravity include the moon's gravity
- * @param sun_gravity include the sun's gravity
- * @param drag include aerodynamic forces
- * @param ephem sun and moon positions, must be loaded if either of the above is true
- * @param imu error model of the rockets INS sensors
+ * @brief places a rocket
+ * @param config rocket entry in rocket.yaml
+ * @param sim sim settings
+ * @param imu error model of the INS sensors
+ * @param ephem sun and moon positions
  */
-Rocket::Rocket(const std::string& rocket_name, double origin_latitude, double origin_longitude, double target_latitude,
-               double target_longitude, const RocketProps& rocket_props, bool track_data, double export_interval, const std::vector<std::string>& export_columns,
-               bool start_in_orbit, const OrbitElements& orbit, bool start_in_eci, const Vec3& eci_position, const Vec3& eci_velocity,
-               const Quat& attitude, const Vec3& body_rates, bool moon_gravity, bool sun_gravity, bool drag, const Ephemeris* ephem,
-               const ImuConfig& imu)
-    : ins(imu), moon_gravity(moon_gravity), sun_gravity(sun_gravity), ephem(ephem), drag(drag) {
-    if (start_in_orbit)    set_start_orbit(orbit, attitude, body_rates, target_latitude, target_longitude);
-    else if (start_in_eci) set_start_eci(eci_position, eci_velocity, attitude, body_rates, target_latitude, target_longitude);
-    else                set_start(origin_latitude, origin_longitude, target_latitude, target_longitude);
-    props = rocket_props;
-    name = rocket_name;
+Rocket::Rocket(const RocketConfig& config, const SimConfig& sim, const ImuConfig& imu, const Ephemeris* ephem)
+    : ins(imu),
+      // sim environment
+      moon_gravity(sim.moon_gravity),
+      sun_gravity(sim.sun_gravity),
+      ephem(ephem),
+      drag(sim.drag),
+      // vehicle config
+      props(config.props),
+      name(config.name),
+      target_vehicle(config.target_vehicle),
+      collision_group(config.collision_group) {
+    
+    // start state
+    if (config.start_in_orbit) {
+        set_start_orbit(config.orbit, config.attitude, config.body_rates, config.target_lat, config.target_lon);
+    }
+    else if (config.start_in_eci) {
+        set_start_eci(config.eci_position, config.eci_velocity, config.attitude, config.body_rates, config.target_lat, config.target_lon);
+    }
+    else {
+        set_start(config.origin_lat, config.origin_lon, config.target_lat, config.target_lon);
+    }
 
-    if (track_data) {
+    // track data with csv
+    if (config.track_data) {
         std::filesystem::create_directories("data");
-        data_export = std::make_unique<DataExport>("data/" + name + ".csv", export_interval, export_columns);
+        data_export = std::make_unique<DataExport>("data/" + name + ".csv", config.export_interval, config.export_columns);
     }
 }
 
@@ -630,7 +627,7 @@ void Rocket::update_mass() {
     I_trans += m_nose * (R2 / 4.0 + h * h / 18.0) + m_nose * d_nose * d_nose;
     I_axial += 0.5 * R2 * m_nose;
 
-    if (props.fixed_inertia) {
+    if (props.fixed_inertia()) {
         I_body = props.inertia;
     } else {
         I_body = {};

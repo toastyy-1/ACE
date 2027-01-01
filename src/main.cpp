@@ -15,8 +15,8 @@ static void headless_output(double t, const std::vector<Rocket>& rockets) {
 }
 
 int main(int argc, char** argv) {
-    const std::string setup_dir = find_setup(argc > 1 ? argv[1] : "example");
-    sim::Sim s(setup_dir);
+    const Config config = load_config(argc > 1 ? argv[1] : "example");
+    sim::Sim s(config);
     s.Run({.on_step = headless_output});
     return 0;
 }
@@ -32,8 +32,8 @@ int main(int argc, char** argv) {
 #endif
 
 int main(int argc, char** argv) {
-    const std::string setup_dir = find_setup(argc > 1 ? argv[1] : "example");
-    sim::Sim s(setup_dir);
+    const Config config = load_config(argc > 1 ? argv[1] : "example");
+    sim::Sim s(config);
 
 #ifdef USE_BGFX
     renderer::BgfxBackend backend;   // make bgfx
@@ -41,7 +41,7 @@ int main(int argc, char** argv) {
     renderer::RaylibBackend backend; // make
 #endif
     renderer::SimBridge bridge(s);
-    renderer::Renderer r(backend, bridge, setup_dir);
+    renderer::Renderer r(backend, bridge, config);
 
     bridge.Start();
     r.Run();

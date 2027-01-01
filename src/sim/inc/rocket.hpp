@@ -15,6 +15,9 @@
 #include <string>
 #include <vector>
 
+struct RocketConfig;
+struct SimConfig;
+
 struct RocketStartState {
     Vec3 origin_r_eci;
     Quat origin_q_eci; // origin attitude
@@ -108,7 +111,7 @@ struct FinSet {
     double m = 0;             // mass (kg)
     double delta_0 = 0;       // cant angle (rad)
     double delta_max = 0;     // max deflection (rad)
-    double delta_dot_max = 0; // max deflection rate (rad/s)
+    double delta_dot_max = INFINITY; // max deflection rate (rad/s)
     std::array<double, FC_MAX_FINS> delta{}; // current deflection of each fin (rad)
 
     // planform area of one fin
@@ -150,20 +153,20 @@ struct RocketState {
 };
 
 struct Stage {
-    double id;
+    double id = 0;
     Geometry geometry;
-    double m_dry;                   // dry mass
-    double m_fuel;                  // fuel mass
-    double m_fuel_full;             // fuel mass at ignition
-    double tip_to_end_length;       // m
-    double CoM_dist;                // dist of center of mass from front edge of the stage
-    double fuel_CoM_dist;           // dist of the full propellant column CoM from the tip
-    double fuel_length;             // length of the full propellant column
-    double engine_distance;         // distance of engine from leading edge
-    double engine_gimball_range;    // deg
-    Vec3 rcs_max_capable_moment;    // n-m torque that RCS system for that stage can apply about axes along CoM
-    std::string thrust_curve_file;  // path to the stage's thrust curve csv
-    ThrustCurve thrust_curve;       // thrust curve, thrust vs time
+    double m_dry = 0;                // dry mass
+    double m_fuel = 0;               // fuel mass
+    double m_fuel_full = 0;          // fuel mass at ignition
+    double tip_to_end_length = 0;    // m
+    double CoM_dist = 0;             // dist of center of mass from front edge of the stage
+    double fuel_CoM_dist = 0;        // dist of the full propellant column CoM from the tip
+    double fuel_length = 0;          // length of the full propellant column
+    double engine_distance = 0;      // distance of engine from leading edge
+    double engine_gimball_range = 0; // deg
+    Vec3 rcs_max_capable_moment{0, 0, 0}; // n-m torque that RCS system for that stage can apply about axes along CoM
+    std::string thrust_curve_file;   // thrust curve csv
+    ThrustCurve thrust_curve;        // thrust curve, thrust vs time
     FinSet fins;
 
     // effective exhaust velocity
@@ -198,8 +201,10 @@ struct RocketProps {
     double nosecone_mass = 0; // mass of the nosecone (kg)
     double nosecone_com_distance = 0; // nosecone CoM measured back from the nose tip (m)
     std::vector<Stage> stages;
-    bool fixed_inertia = false; // use inertia for sim as opposed to the integrator
-    Mat3 inertia;               // about the CoM, body frame
+    Mat3 inertia; // about the CoM, body frame
+
+    // use inertia for sim as opposed to the integrator
+    bool fixed_inertia() const { return inertia.m[0][0] > 0; }
 
     // widest stage radius from stage `first` up to the nose (m)
     double max_radius(int first = 0) const {
@@ -226,11 +231,7 @@ class Rocket {
     ///////////////////////////////////////////////////////////////////////////////////////////////
     // setup                                                                                     //
     ///////////////////////////////////////////////////////////////////////////////////////////////
-    Rocket(const std::string& name, double origin_latitude, double origin_longitude, double target_latitude,
-           double target_longitude, const RocketProps& props, bool track_data, double export_interval, const std::vector<std::string>& export_columns,
-           bool start_in_orbit, const OrbitElements& orbit, bool start_in_eci, const Vec3& eci_position, const Vec3& eci_velocity,
-           const Quat& attitude, const Vec3& body_rates, bool moon_gravity, bool sun_gravity, bool drag, const Ephemeris* ephem,
-           const ImuConfig& imu);
+    Rocket(const RocketConfig& config, const SimConfig& sim, const ImuConfig& imu, const Ephemeris* ephem);
     ~Rocket();
 
     ///////////////////////////////////////////////////////////////////////////////////////////////
@@ -277,8 +278,6 @@ class Rocket {
     void rcs_off() { rcs_active = false; }
     void activate_detonation() { exploded = true; }
     void set_flight_controller(const fc_sim_connector::Api& api) { fc_api = api; }
-    void set_target_vehicle(const std::string& target) { target_vehicle = target; }
-    void set_collision_group(int group) { collision_group = group; }
 
     // rocket owns the flight controller state
     Rocket(Rocket&&) = default;

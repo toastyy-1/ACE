@@ -13,6 +13,8 @@
 #include <string>
 #include <unordered_map>
 
+struct Config;
+
 namespace renderer {
 
 // Runs the display: takes snapshots from the bridge, keeps the pieces below up to
@@ -20,7 +22,7 @@ namespace renderer {
 // touches the sim itself.
 class Renderer {
 public:
-    Renderer(RenderBackend& backend, SimBridge& bridge, const std::string& setup_dir);
+    Renderer(RenderBackend& backend, SimBridge& bridge, const Config& config);
     ~Renderer();
 
     void Run();   // until the window closes

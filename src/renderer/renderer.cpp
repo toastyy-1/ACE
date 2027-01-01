@@ -10,16 +10,15 @@
 
 namespace renderer {
 
-Renderer::Renderer(RenderBackend& backend, SimBridge& bridge, const std::string& setup_dir) : backend_(backend), bridge_(bridge) {
+Renderer::Renderer(RenderBackend& backend, SimBridge& bridge, const Config& config) : backend_(backend), bridge_(bridge) {
     backend_.Init(1920, 1080, "Trajectory Sim");
     overlays_.Init(backend_);
     // Without a kernel there's just no sun or moon; the sim reports it if it needs one.
-    const SimConfig cfg = load_sim_config(setup_dir + "/sim.yaml");
-    if (FILE* f = std::fopen(cfg.ephemeris.c_str(), "rb")) {
+    if (FILE* f = std::fopen(config.sim.ephemeris.c_str(), "rb")) {
         std::fclose(f);
-        have_ephem_ = ephem_.load(cfg.ephemeris, cfg.epoch);
+        have_ephem_ = ephem_.load(config.sim.ephemeris, config.sim.epoch);
     }
-    for (const RocketEntry& r : load_rocket_config(setup_dir + "/rocket.yaml"))
+    for (const RocketConfig& r : config.vehicles.rockets)
         if (!r.target_vehicle.empty()) target_vehicle_[r.name] = r.target_vehicle;
 }
 
