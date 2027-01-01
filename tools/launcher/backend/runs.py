@@ -260,10 +260,12 @@ def new_run_dir(setup):
     raise ApiError("too many runs started at once")
 
 
-def link_repo(folder, build_dir=None):
-    """Links what the sim opens by relative path into a run folder."""
+def link_repo(folder, build_dir=None, window=False):
+    """Links what the sim opens by relative path into a run folder. Only the window needs src/, and editors index every copy."""
     (folder / "data").mkdir()
-    links = {"config/de440s.bsp": layout.ROOT / "config/de440s.bsp", "build": build_dir or layout.ROOT / "build", "src": layout.ROOT / "src"}
+    links = {"config/de440s.bsp": layout.ROOT / "config/de440s.bsp", "build": build_dir or layout.ROOT / "build"}
+    if window:
+        links["src"] = layout.ROOT / "src"
     for name, target in links.items():
         (folder / name).symlink_to(target)
 
@@ -293,7 +295,7 @@ def create(kind, setup, program, values, label):
     folder = new_run_dir(setup)
     try:
         config = setups.snapshot(setup, folder / "config" / setup, values)
-        link_repo(folder)
+        link_repo(folder, window=kind == "run" and program != "headless")
         return Run(folder, new_record(folder.name, kind, setup, label, program, config)), config
     except BaseException:
         shutil.rmtree(folder, ignore_errors=True)

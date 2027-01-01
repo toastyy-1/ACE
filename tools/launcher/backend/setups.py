@@ -363,8 +363,8 @@ def snapshot(name, dest_dir, values, source_dir=None, samples=None):
 
 
 def from_run_folder(file):
-    """A run folder only links to build/ and src/, so the sim needs the full path of other files."""
-    return file if Path(file).is_absolute() or Path(file).parts[:1] in (("build",), ("src",)) else str(layout.ROOT / file)
+    """A run folder may only link to build/, so the sim needs the full path of other files."""
+    return file if Path(file).is_absolute() or Path(file).parts[:1] == ("build",) else str(layout.ROOT / file)
 
 
 def controllers_needed(config, name):

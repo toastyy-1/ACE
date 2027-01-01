@@ -52,7 +52,7 @@ data/runs/<id>/                     one run, id is YYYYMMDD-HHMMSS-<setup>
   run.json                          its record, see below
   log.txt                           one line per log line: <unix time> TAB <source> TAB <text>
   config/<setup>/                   the config it ran with: yaml files and thrust_curves/, not controllers/
-  config/de440s.bsp, build, src     links into the repo, so the sim finds its files
+  config/de440s.bsp, build, src     links into the repo, so the sim finds its files. src only for a window
   data/<rocket>.csv                 written by the sim
   data/<rocket>.csv.npy             cache made by csvdata.py once the run is over
   data/<rocket>.csv.header          column names, for a batch's samples in place of the CSV

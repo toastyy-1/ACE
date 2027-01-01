@@ -21,6 +21,7 @@ MAX_SAMPLES = 5000
 PREVIEW_ROWS = 50
 SAMPLE_LOG_LINES = 2000
 VALUE_BYTES = 8        # in the .npy file, the CSV isn't kept
+CSV_VALUE_BYTES = 20   # about, in a CSV
 LARGE_BATCH = 5e9      # bytes, more than this gets a warning
 LOG_EVERY = 10.0       # seconds between progress lines
 NAMED = 4              # results listed in a warning
@@ -206,6 +207,11 @@ def kept_results(definition, config, defs):
     return analysis.choose_results(defs, definition.get("results"), len(config["rocket"].get("rockets") or []) < 2)
 
 
+def result_columns(kept, defs):
+    """The CSV columns the kept results need."""
+    return sorted({"t"}.union(*map(defs.needs, analysis.result_texts(kept))))
+
+
 def check(definition, known, config):
     """What keeps a batch from starting, as texts. `known` is {path: parameter}."""
     kind = definition.get("kind")
@@ -272,12 +278,17 @@ def find_warnings(definition, samples, config, known):
         bad = [reason for v in values if (reason := out_of_limits(path, v))]
         if bad:
             warnings.append(f"{name} is {bad[0]} in {len(bad)} of {len(samples)} samples")
-    if definition.get("results_only"):
-        return warnings
+    defs = analysis.definitions()
+    kept = kept_results(definition, config, defs)
+    names = result_columns(kept, defs) if kept else definition.get("export_columns")
     rockets = [r for r in config["rocket"].get("rockets") or [] if isinstance(r, dict)]
     step = max(definition.get("export_interval", 1.0), config["sim"].get("time_step") or 0.01)
-    exported = [columns.exported(r, definition.get("export_columns")) for r in rockets]
-    size = definition["max_time"] / step * VALUE_BYTES * sum(map(len, exported)) * len(samples)
+    exported = [columns.exported(r, names) for r in rockets]
+    size = definition["max_time"] / step * (CSV_VALUE_BYTES if kept else VALUE_BYTES) * sum(map(len, exported)) * len(samples)
+    if kept:
+        if size > LARGE_BATCH:
+            warnings.append(f"This can write up to {size / 1e9:.0f} GB and delete it again. A longer export interval or fewer results make it smaller")
+        return warnings
     if size > LARGE_BATCH:
         warnings.append(f"This can write up to {size / 1e9:.0f} GB. A longer export interval or fewer columns make it smaller")
     if empty := empty_results(rockets, exported):
@@ -339,7 +350,7 @@ def start(setup, definition, label="", together=False):
     defs, export_columns = analysis.definitions(), definition.get("export_columns")
     kept = kept_results(definition, planned["config"], defs)
     if kept:  # the sim only writes what they need, which saves most of the time
-        export_columns = sorted({"t"}.union(*map(defs.needs, analysis.result_texts(kept))))
+        export_columns = result_columns(kept, defs)
     fixed = fixed_values(definition, planned["config"], export_columns)
     if together:
         del fixed["sim.step_delay"]  # it sets how fast the window plays
@@ -417,7 +428,7 @@ class Batch:
         run, setup = self.run, self.run.record["setup"]
         folder = run.folder / "together"
         setups.snapshot(setup, folder / "config" / setup, {}, source_dir=run.folder / "config" / setup, samples=[s["values"] for s in self.samples])
-        runs.link_repo(folder, run.folder / "build")
+        runs.link_repo(folder, run.folder / "build", window=True)
         for sample in self.samples:
             sample["state"] = "running"
         self.save()

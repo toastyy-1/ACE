@@ -171,6 +171,7 @@ echo "CRASH at t = 0.70 s: two_0004 hit the ground at 9.0 m/s"
         record = self.fly_together()
         self.assertEqual((record["kind"], record["program"], record["state"], record["rockets"]), ("batch", "raylib", "done", ["one", "two"]))
         folder = layout.RUNS / record["id"]
+        self.assertEqual([(folder / n / "src").is_symlink() for n in ("together", "0001")], [True, False])
         merged = setups.read_config(folder / "together/config/pair")
         self.assertNotIn("step_delay", merged["sim"])
         rockets = merged["rocket"]["rockets"]

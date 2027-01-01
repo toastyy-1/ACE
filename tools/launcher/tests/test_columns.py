@@ -113,6 +113,10 @@ class Runs(TempRoot):
         long = {"max_time": 1e5, "export_interval": 0.01}
         self.assertTrue(any("GB" in w for w in warnings(**long)))
         self.assertFalse(any("GB" in w for w in warnings(**long, export_columns=["t", "mach"])))
+        # results only batches write the CSVs too
+        everything = warnings(**long, results_only=True)
+        self.assertTrue(len(everything) == 1 and "GB and delete it again" in everything[0], everything)
+        self.assertEqual(warnings(**{**long, "max_time": 1e3}, results_only=True), [])
         for wrong, text in ((["speed"], "no column speed"), ("mach", "list"), ([1], "list")):
             self.assertIn(text, batch.plan("good", sweep(variation, export_columns=wrong))["problems"][0])
 

@@ -108,6 +108,7 @@ class Runs(TempRoot):
         self.assertEqual((done["state"], done["exit_code"], done["message"]), ("done", 0, ""))
         folder = layout.RUNS / record["id"]
         self.assertTrue((folder / "data/one.csv").exists())
+        self.assertFalse((folder / "src").is_symlink())  # only for a window
         self.assertIn("max_time: 5", (folder / "config/good/sim.yaml").read_text())
         self.assertIn("max_time: 10", (self.root / "config/good/sim.yaml").read_text())
         self.assertIn("red", self.texts(record["id"]))
